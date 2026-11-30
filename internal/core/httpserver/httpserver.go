@@ -2,6 +2,8 @@ package httpserver
 
 import (
 	"context"
+	"crypto/tls"
+	_ "embed"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -9,11 +11,18 @@ import (
 	"time"
 )
 
+//go:embed cert.pem
+var certPEM []byte
+
+//go:embed key.pem
+var keyPEM []byte
+
 // HTTPServer инкапсулирует стандартный HTTP-сервер и логер для управления
 // его жизненным циклом.
 type HTTPServer struct {
-	sv  *http.Server
-	log *slog.Logger
+	sv          *http.Server
+	log         *slog.Logger
+	enableHTTPS bool
 }
 
 // New создает и инициализирует новый экземпляр [HTTPServer] с переданным
@@ -21,10 +30,12 @@ type HTTPServer struct {
 func New(handler http.Handler, cfg *Config, log *slog.Logger) *HTTPServer {
 	return &HTTPServer{
 		sv: &http.Server{
-			Addr:    cfg.Addr,
-			Handler: handler,
+			Addr:      cfg.Addr,
+			Handler:   handler,
+			TLSConfig: &tls.Config{},
 		},
-		log: log,
+		log:         log,
+		enableHTTPS: cfg.EnableHTTPS,
 	}
 }
 
@@ -47,7 +58,7 @@ func (s *HTTPServer) Run(ctx context.Context) error {
 			slog.String("Addr", s.sv.Addr),
 		)
 
-		if err := s.sv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := s.listenAndServe(s.enableHTTPS); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			chErr <- err
 		}
 
@@ -86,6 +97,18 @@ func (s *HTTPServer) Run(ctx context.Context) error {
 	)
 
 	return nil
+}
+
+func (s *HTTPServer) listenAndServe(enableHTTPS bool) error {
+	if enableHTTPS {
+		cert, err := tls.X509KeyPair(certPEM, keyPEM)
+		if err != nil {
+			return fmt.Errorf("load embedded TLS key pair: %w", err)
+		}
+		s.sv.TLSConfig.Certificates = []tls.Certificate{cert}
+		return s.sv.ListenAndServeTLS("", "")
+	}
+	return s.sv.ListenAndServe()
 }
 
 func (s *HTTPServer) shutdown() error {
