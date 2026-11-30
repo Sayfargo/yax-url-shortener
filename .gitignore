@@ -24,3 +24,6 @@ vendor/
 
 # env
 .env
+
+# TLS certificate
+*.pem
