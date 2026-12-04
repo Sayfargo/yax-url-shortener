@@ -38,23 +38,15 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v2
+        uses: actions/checkout@v5
 
-      - name: Download autotests binaries
-        uses: robinraju/release-downloader@v1.8
-        with:
-          repository: Yandex-Practicum/go-autotests
-          latest: true
-          fileName: "*"
-          out-file-path: .tools
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Setup autotest binary
+      - name: Build autotest tools
         run: |
-          chmod -R +x $GITHUB_WORKSPACE/.tools
-          mv $GITHUB_WORKSPACE/.tools/shortenertest_v2 /usr/local/bin/shortenertest
-          mv $GITHUB_WORKSPACE/.tools/random /usr/local/bin/random
-          mv $GITHUB_WORKSPACE/.tools/wipedb /usr/local/bin/wipedb
+          version=v0.13.5
+          go mod download "github.com/Yandex-Practicum/go-autotests@$version"
+          autotests_dir="$(go env GOMODCACHE)/github.com/!yandex-!practicum/go-autotests@$version"
+          go -C "$autotests_dir" test -c -o /usr/local/bin/shortenertest ./cmd/shortenertest_v2
+          go -C "$autotests_dir" build -o /usr/local/bin/ ./cmd/random ./cmd/wipedb
 
       - name: Setup go deps
         run: |
