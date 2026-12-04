@@ -37,7 +37,8 @@ run-shortener:
 		-a $$SERVER_ADDRESS \
 		-d $$DATABASE_DSN \
 		-f $$FILE_STORAGE_PATH \
-		--audit-file $$AUDIT_FILE
+		--audit-file $$AUDIT_FILE \
+		-s
 
 # Удаление скомпилированного бинарника
 clean:
