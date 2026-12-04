@@ -42,11 +42,10 @@ jobs:
 
       - name: Build autotest tools
         run: |
-          version=v0.13.5
-          go mod download "github.com/Yandex-Practicum/go-autotests@$version"
-          autotests_dir="$(go env GOMODCACHE)/github.com/!yandex-!practicum/go-autotests@$version"
-          go -C "$autotests_dir" test -c -o /usr/local/bin/shortenertest ./cmd/shortenertest_v2
-          go -C "$autotests_dir" build -o /usr/local/bin/ ./cmd/random ./cmd/wipedb
+          git clone https://practicum.gitlab.yandexcloud.net/Yandex-Practicum/go-autotests.git /tmp/go-autotests
+          cd /tmp/go-autotests
+          go test -c -o /usr/local/bin/shortenertest ./cmd/shortenertest_v2
+          go build -o /usr/local/bin/ ./cmd/random ./cmd/wipedb
 
       - name: Setup go deps
         run: |
