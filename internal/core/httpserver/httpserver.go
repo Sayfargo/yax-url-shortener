@@ -1,21 +1,22 @@
 package httpserver
 
 import (
+	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/tls"
-	_ "embed"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/big"
+	"net"
 	"net/http"
 	"time"
 )
-
-//go:embed cert.pem
-var certPEM []byte
-
-//go:embed key.pem
-var keyPEM []byte
 
 // HTTPServer инкапсулирует стандартный HTTP-сервер и логер для управления
 // его жизненным циклом.
@@ -30,9 +31,8 @@ type HTTPServer struct {
 func New(handler http.Handler, cfg *Config, log *slog.Logger) *HTTPServer {
 	return &HTTPServer{
 		sv: &http.Server{
-			Addr:      cfg.Addr,
-			Handler:   handler,
-			TLSConfig: &tls.Config{},
+			Addr:    cfg.Addr,
+			Handler: handler,
 		},
 		log:         log,
 		enableHTTPS: cfg.EnableHTTPS,
@@ -101,11 +101,14 @@ func (s *HTTPServer) Run(ctx context.Context) error {
 
 func (s *HTTPServer) listenAndServe(enableHTTPS bool) error {
 	if enableHTTPS {
-		cert, err := tls.X509KeyPair(certPEM, keyPEM)
+		cert, err := generateSelfSignedCert()
 		if err != nil {
-			return fmt.Errorf("load embedded TLS key pair: %w", err)
+			return fmt.Errorf("generate self signed certificate: %w", err)
 		}
-		s.sv.TLSConfig.Certificates = []tls.Certificate{cert}
+		s.sv.TLSConfig = &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			MinVersion:   tls.VersionTLS12,
+		}
 		return s.sv.ListenAndServeTLS("", "")
 	}
 	return s.sv.ListenAndServe()
@@ -122,4 +125,60 @@ func (s *HTTPServer) shutdown() error {
 
 	return nil
 
+}
+
+func generateSelfSignedCert() (tls.Certificate, error) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return tls.Certificate{}, fmt.Errorf("generate key: %w", err)
+	}
+	// self signed cert
+	keyUsage := x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign
+
+	notBefore := time.Now().Add(-time.Minute)
+	notAfter := notBefore.Add(365 * 24 * time.Hour)
+
+	serialNumberLimit := new(big.Int).Lsh(big.NewInt(1), 128)
+	serialNumber, err := rand.Int(rand.Reader, serialNumberLimit)
+	if err != nil {
+		return tls.Certificate{}, fmt.Errorf("generate serial number: %w", err)
+	}
+
+	template := x509.Certificate{
+		SerialNumber: serialNumber,
+		Subject: pkix.Name{
+			Country:      []string{"RU"},
+			Organization: []string{"Praktikum"},
+		},
+		NotBefore:             notBefore,
+		NotAfter:              notAfter,
+		KeyUsage:              keyUsage,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+		DNSNames:              []string{"localhost"},
+	}
+
+	derBytes, err := x509.CreateCertificate(rand.Reader, &template, &template, pub, priv)
+	if err != nil {
+		return tls.Certificate{}, fmt.Errorf("create certificate: %w", err)
+	}
+
+	var certPEM bytes.Buffer
+	if err := pem.Encode(&certPEM, &pem.Block{Type: "CERTIFICATE", Bytes: derBytes}); err != nil {
+		return tls.Certificate{}, fmt.Errorf("pem encode cert: %w", err)
+	}
+
+	privBytes, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		return tls.Certificate{}, fmt.Errorf("marshal private key: %w", err)
+	}
+
+	var keyPEM bytes.Buffer
+	if err := pem.Encode(&keyPEM, &pem.Block{Type: "PRIVATE KEY", Bytes: privBytes}); err != nil {
+		return tls.Certificate{}, err
+	}
+
+	return tls.X509KeyPair(certPEM.Bytes(), keyPEM.Bytes())
 }
