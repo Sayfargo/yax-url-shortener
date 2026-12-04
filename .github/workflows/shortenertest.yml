@@ -18,7 +18,7 @@ jobs:
 
   shortenertest:
     runs-on: ubuntu-latest
-    container: golang:1.26
+    container: golang:1.27
     needs: branchtest
 
     env:
@@ -38,23 +38,14 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v2
+        uses: actions/checkout@v5
 
-      - name: Download autotests binaries
-        uses: robinraju/release-downloader@v1.8
-        with:
-          repository: Yandex-Practicum/go-autotests
-          latest: true
-          fileName: "*"
-          out-file-path: .tools
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Setup autotest binary
+      - name: Build autotest tools
         run: |
-          chmod -R +x $GITHUB_WORKSPACE/.tools
-          mv $GITHUB_WORKSPACE/.tools/shortenertest_v2 /usr/local/bin/shortenertest
-          mv $GITHUB_WORKSPACE/.tools/random /usr/local/bin/random
-          mv $GITHUB_WORKSPACE/.tools/wipedb /usr/local/bin/wipedb
+          git clone https://practicum.gitlab.yandexcloud.net/Yandex-Practicum/go-autotests.git /tmp/go-autotests
+          cd /tmp/go-autotests
+          go test -c -o /usr/local/bin/shortenertest ./cmd/shortenertest_v2
+          go build -o /usr/local/bin/ ./cmd/random ./cmd/wipedb
 
       - name: Setup go deps
         run: |

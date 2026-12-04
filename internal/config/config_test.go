@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/Sayfargo/yax-url-shortener/internal/core/db/postgres"
@@ -149,4 +151,100 @@ func TestConfigLoad_WithDefaultParams(t *testing.T) {
 	assert.Equal(t, expectedBaseFileStoragePath, config.FileStorage.FilePath)
 	assert.Equal(t, expectedAuditFile, config.Audit.File)
 	assert.Equal(t, expectedAuditURL, config.Audit.URL)
+}
+
+func createTempJSONConfig(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.json")
+	err := os.WriteFile(path, []byte(content), 0600)
+	require.NoError(t, err)
+	return path
+}
+
+func TestConfigLoad_WithJSONOnly(t *testing.T) {
+	t.Setenv("CONFIG", "")
+	t.Setenv("SERVER_ADDRESS", "")
+	t.Setenv("BASE_URL", "")
+	t.Setenv("DATABASE_DSN", "")
+	t.Setenv("FILE_STORAGE_PATH", "")
+	t.Setenv("ENABLE_HTTPS", "")
+
+	jsonContent := `{
+		"server_address": "localhost:7070",
+		"base_url": "http://localhost:7070",
+		"file_storage_path": "/tmp/json_urls.db",
+		"database_dsn": "postgres://json:pass@localhost:5432/db",
+		"enable_https": true
+	}`
+	cfgPath := createTempJSONConfig(t, jsonContent)
+
+	cfg, err := Load([]string{"-c", cfgPath})
+	require.NoError(t, err)
+
+	assert.Equal(t, "localhost:7070", cfg.Server.Addr)
+	assert.Equal(t, "http://localhost:7070", cfg.Server.BaseURL)
+	assert.Equal(t, "/tmp/json_urls.db", cfg.FileStorage.FilePath)
+	assert.Equal(t, "postgres://json:pass@localhost:5432/db", cfg.DB.DBDsn)
+	assert.True(t, cfg.Server.EnableHTTPS)
+}
+
+func TestConfigLoad_JSONPathFromEnv(t *testing.T) {
+	t.Setenv("SERVER_ADDRESS", "")
+	t.Setenv("BASE_URL", "")
+	t.Setenv("DATABASE_DSN", "")
+	t.Setenv("FILE_STORAGE_PATH", "")
+
+	jsonContent := `{"server_address": "localhost:7777"}`
+	cfgPath := createTempJSONConfig(t, jsonContent)
+
+	t.Setenv("CONFIG", cfgPath)
+
+	cfg, err := Load([]string{})
+	require.NoError(t, err)
+
+	assert.Equal(t, "localhost:7777", cfg.Server.Addr)
+	assert.Equal(t, "http://localhost:8080", cfg.Server.BaseURL)
+}
+
+func TestConfigLoad_Priority_EnvOverFlagsOverJSON(t *testing.T) {
+	jsonContent := `{
+		"server_address": "json:8080",
+		"base_url": "http://json:8080",
+		"file_storage_path": "/json/storage.db",
+		"database_dsn": "postgres://json:5432/db",
+		"enable_https": true
+	}`
+	cfgPath := createTempJSONConfig(t, jsonContent)
+
+	args := []string{
+		"--config", cfgPath,
+		"-a", "flag:9090",
+		"-b", "http://flag:9090",
+	}
+
+	t.Setenv("CONFIG", "")
+	t.Setenv("SERVER_ADDRESS", "env:10000")
+	t.Setenv("BASE_URL", "")
+	t.Setenv("FILE_STORAGE_PATH", "")
+	t.Setenv("DATABASE_DSN", "")
+	t.Setenv("ENABLE_HTTPS", "")
+
+	cfg, err := Load(args)
+	require.NoError(t, err)
+
+	assert.Equal(t, "env:10000", cfg.Server.Addr)
+
+	assert.Equal(t, "http://flag:9090", cfg.Server.BaseURL)
+
+	assert.Equal(t, "/json/storage.db", cfg.FileStorage.FilePath)
+	assert.Equal(t, "postgres://json:5432/db", cfg.DB.DBDsn)
+	assert.True(t, cfg.Server.EnableHTTPS)
+}
+
+func TestConfigLoad_InvalidJSON(t *testing.T) {
+	t.Setenv("CONFIG", "")
+	cfgPath := createTempJSONConfig(t, `{"server_address": 12345}`) // невалидный тип
+
+	_, err := Load([]string{"-c", cfgPath})
+	require.Error(t, err)
 }

@@ -6,6 +6,7 @@ package config
 import (
 	"flag"
 	"fmt"
+	"os"
 
 	"github.com/Sayfargo/yax-url-shortener/internal/audit"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/db/postgres"
@@ -59,8 +60,29 @@ func Load(args []string) (*Config, error) {
 	fileStorageConfig := filestorage.RegisterFlags(fs)
 	auditConfig := audit.RegisterFlags(fs)
 
+	var configPath string
+	fs.StringVar(&configPath, "config", "", "path to JSON config file")
+	fs.StringVar(&configPath, "c", "", "path to JSON config file (shorthand)")
+
 	if err := fs.Parse(args); err != nil {
 		return nil, fmt.Errorf("failed to parse flags: %w", err)
+	}
+
+	if envPath, ok := os.LookupEnv("CONFIG"); ok && envPath != "" {
+		configPath = envPath
+	}
+
+	config := &Config{
+		Server:      serverConfig,
+		DB:          dbConfig,
+		FileStorage: fileStorageConfig,
+		Audit:       auditConfig,
+	}
+
+	if configPath != "" {
+		if err := loadFromJSON(configPath, config, fs); err != nil {
+			return nil, fmt.Errorf("failed to load json config: %w", err)
+		}
 	}
 
 	for _, config := range []parser{serverConfig, dbConfig, fileStorageConfig, auditConfig} {
@@ -69,13 +91,7 @@ func Load(args []string) (*Config, error) {
 		}
 	}
 
-	return &Config{
-		Server:      serverConfig,
-		DB:          dbConfig,
-		FileStorage: fileStorageConfig,
-		Audit:       auditConfig,
-	}, nil
-
+	return config, nil
 }
 
 // StorageType динамически вычисляет и возвращает целевой [StorageType]
