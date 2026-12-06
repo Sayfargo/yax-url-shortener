@@ -45,15 +45,15 @@ const (
 )
 
 const (
-	SERVER_ADDRESS    = "SERVER_ADDRESS"
-	BASE_URL          = "BASE_URL"
-	ENABLE_HTTPS      = "ENABLE_HTTPS"
-	TLS_CERT_FILE     = "TLS_CERT_FILE"
-	TLS_KEY_FILE      = "TLS_KEY_FILE"
-	DATABASE_DSN      = "DATABASE_DSN"
-	FILE_STORAGE_PATH = "FILE_STORAGE_PATH"
-	AUDIT_FILE        = "AUDIT_FILE"
-	AUDIT_URL         = "AUDIT_URL"
+	envServerAddress   = "SERVER_ADDRESS"
+	envBaseURL         = "BASE_URL"
+	envEnableHTTPS     = "ENABLE_HTTPS"
+	envTLSCertFile     = "TLS_CERT_FILE"
+	envTLSKeyFile      = "TLS_KEY_FILE"
+	envDatabaseDSN     = "DATABASE_DSN"
+	envFileStoragePath = "FILE_STORAGE_PATH"
+	envAuditFile       = "AUDIT_FILE"
+	envAuditURL        = "AUDIT_URL"
 )
 
 func Load(args ...string) (*Config, error) {
@@ -117,15 +117,15 @@ func Load(args ...string) (*Config, error) {
 		return nil, fmt.Errorf("bind flag: %w", err)
 	}
 
-	v.BindEnv("server.server_address", SERVER_ADDRESS)
-	v.BindEnv("server.base_url", BASE_URL)
-	v.BindEnv("server.enable_https", ENABLE_HTTPS)
-	v.BindEnv("server.tls_cert_file", TLS_CERT_FILE)
-	v.BindEnv("server.tls_key_file", TLS_KEY_FILE)
-	v.BindEnv("postgres.database_dsn", DATABASE_DSN)
-	v.BindEnv("file_storage.file_storage_path", FILE_STORAGE_PATH)
-	v.BindEnv("audit.audit_file", AUDIT_FILE)
-	v.BindEnv("audit.audit_url", AUDIT_URL)
+	v.BindEnv("server.server_address", envServerAddress)
+	v.BindEnv("server.base_url", envBaseURL)
+	v.BindEnv("server.enable_https", envEnableHTTPS)
+	v.BindEnv("server.tls_cert_file", envTLSCertFile)
+	v.BindEnv("server.tls_key_file", envTLSKeyFile)
+	v.BindEnv("postgres.database_dsn", envDatabaseDSN)
+	v.BindEnv("file_storage.file_storage_path", envFileStoragePath)
+	v.BindEnv("audit.audit_file", envAuditFile)
+	v.BindEnv("audit.audit_url", envAuditURL)
 
 	if err := v.Unmarshal(cfg); err != nil {
 		return nil, fmt.Errorf("viper unmarshal: %w", err)
