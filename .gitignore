@@ -27,3 +27,6 @@ vendor/
 
 # TLS certificate
 *.pem
+
+# JSON config
+config.json

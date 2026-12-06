@@ -1,0 +1,9 @@
+{
+    "server_address": "localhost:8080",
+    "base_url": "http://localhost",
+    "file_storage_path": "/path/to/file.db",
+    "database_dsn": "",
+    "enable_https": true,
+    "audit_file": "/path/to/audit.log",
+    "audit_url": "http://localhost:8081"
+}

@@ -4,8 +4,11 @@
 package config
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"log"
+	"log/slog"
 	"os"
 
 	"github.com/Sayfargo/yax-url-shortener/internal/audit"
@@ -61,16 +64,18 @@ func Load(args []string) (*Config, error) {
 	auditConfig := audit.RegisterFlags(fs)
 
 	var configPath string
-	fs.StringVar(&configPath, "config", "", "path to JSON config file")
-	fs.StringVar(&configPath, "c", "", "path to JSON config file (shorthand)")
+	fs.StringVar(&configPath, "config", "config.json", "path to JSON config file")
+	fs.StringVar(&configPath, "c", "config.json", "path to JSON config file (shorthand)")
 
 	if err := fs.Parse(args); err != nil {
 		return nil, fmt.Errorf("failed to parse flags: %w", err)
 	}
 
-	if envPath, ok := os.LookupEnv("CONFIG"); ok && envPath != "" {
+	if envPath, ok := os.LookupEnv("JSON_CONFIG"); ok && envPath != "" {
 		configPath = envPath
 	}
+
+	log.Println(configPath)
 
 	config := &Config{
 		Server:      serverConfig,
@@ -81,7 +86,14 @@ func Load(args []string) (*Config, error) {
 
 	if configPath != "" {
 		if err := loadFromJSON(configPath, config, fs); err != nil {
-			return nil, fmt.Errorf("failed to load json config: %w", err)
+			if errors.Is(err, os.ErrNotExist) {
+				log.Println(
+					"json config file not found, copy config.example.json to config.json or use env/flags",
+					slog.String("path", configPath),
+				)
+			} else {
+				return nil, fmt.Errorf("failed to load json config: %w", err)
+			}
 		}
 	}
 

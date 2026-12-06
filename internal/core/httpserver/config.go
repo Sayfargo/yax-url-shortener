@@ -21,6 +21,10 @@ type Config struct {
 	// EnableHTTPS — флаг включения защищенного протокола HTTPS при запуске веб-сервера.
 	// Настраивается через короткий флаг -s или переменную окружения ENABLE_HTTPS.
 	EnableHTTPS bool `env:"ENABLE_HTTPS"`
+	// CertFile - путь к файлу с TLS сертификатом.
+	CertFile string `env:"TLS_CERT_FILE"`
+	// KeyFile - путь к файлу с TLS ключом.
+	KeyFile string `env:"TLS_KEY_FILE"`
 }
 
 // RegisterFlags связывает поля структуры [Config] с соответствующими флагами командной строки

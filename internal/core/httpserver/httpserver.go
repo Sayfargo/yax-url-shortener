@@ -15,6 +15,8 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -24,6 +26,8 @@ type HTTPServer struct {
 	sv          *http.Server
 	log         *slog.Logger
 	enableHTTPS bool
+	certFile    string
+	keyFile     string
 }
 
 // New создает и инициализирует новый экземпляр [HTTPServer] с переданным
@@ -36,6 +40,8 @@ func New(handler http.Handler, cfg *Config, log *slog.Logger) *HTTPServer {
 		},
 		log:         log,
 		enableHTTPS: cfg.EnableHTTPS,
+		certFile:    cfg.CertFile,
+		keyFile:     cfg.KeyFile,
 	}
 }
 
@@ -101,7 +107,7 @@ func (s *HTTPServer) Run(ctx context.Context) error {
 
 func (s *HTTPServer) listenAndServe(enableHTTPS bool) error {
 	if enableHTTPS {
-		cert, err := generateSelfSignedCert()
+		cert, err := s.loadOrGenerateCert()
 		if err != nil {
 			return fmt.Errorf("generate self signed certificate: %w", err)
 		}
@@ -125,6 +131,36 @@ func (s *HTTPServer) shutdown() error {
 
 	return nil
 
+}
+
+func (s *HTTPServer) loadOrGenerateCert() (tls.Certificate, error) {
+	certPath := s.certFile
+	if certPath == "" {
+		certPath = filepath.Join("cert", "cert.pem")
+	}
+
+	keyPath := s.keyFile
+	if keyPath == "" {
+		certPath = filepath.Join("cert", "key.pem")
+	}
+
+	if _, errCert := os.Stat(certPath); errCert == nil {
+		if _, errKey := os.Stat(keyPath); errKey == nil {
+			s.log.Info("loading TLS certificate from disk",
+				slog.String("cert", certPath),
+				slog.String("key", keyPath),
+			)
+			return tls.LoadX509KeyPair(certPath, keyPath)
+		}
+	}
+
+	wd, _ := os.Getwd()
+	s.log.Info("certificate files not found on disk, generating self-signed in memory",
+		slog.String("working_dir", wd),
+		slog.String("expected_cert", certPath),
+	)
+
+	return generateSelfSignedCert()
 }
 
 func generateSelfSignedCert() (tls.Certificate, error) {
@@ -155,7 +191,7 @@ func generateSelfSignedCert() (tls.Certificate, error) {
 		KeyUsage:              keyUsage,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
-		IsCA:                  true,
+		IsCA:                  false,
 		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
 		DNSNames:              []string{"localhost"},
 	}
