@@ -75,8 +75,6 @@ func Load(args []string) (*Config, error) {
 		configPath = envPath
 	}
 
-	log.Println(configPath)
-
 	config := &Config{
 		Server:      serverConfig,
 		DB:          dbConfig,

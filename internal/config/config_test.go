@@ -197,7 +197,7 @@ func TestConfigLoad_JSONPathFromEnv(t *testing.T) {
 	jsonContent := `{"server_address": "localhost:7777"}`
 	cfgPath := createTempJSONConfig(t, jsonContent)
 
-	t.Setenv("CONFIG", cfgPath)
+	t.Setenv("JSON_CONFIG", cfgPath)
 
 	cfg, err := Load([]string{})
 	require.NoError(t, err)
@@ -222,7 +222,7 @@ func TestConfigLoad_Priority_EnvOverFlagsOverJSON(t *testing.T) {
 		"-b", "http://flag:9090",
 	}
 
-	t.Setenv("CONFIG", "")
+	t.Setenv("JSON_CONFIG", "")
 	t.Setenv("SERVER_ADDRESS", "env:10000")
 	t.Setenv("BASE_URL", "")
 	t.Setenv("FILE_STORAGE_PATH", "")
@@ -242,7 +242,7 @@ func TestConfigLoad_Priority_EnvOverFlagsOverJSON(t *testing.T) {
 }
 
 func TestConfigLoad_InvalidJSON(t *testing.T) {
-	t.Setenv("CONFIG", "")
+	t.Setenv("JSON_CONFIG", "")
 	cfgPath := createTempJSONConfig(t, `{"server_address": 12345}`) // невалидный тип
 
 	_, err := Load([]string{"-c", cfgPath})
