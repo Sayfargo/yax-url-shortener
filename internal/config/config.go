@@ -7,7 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log"
 	"log/slog"
 	"os"
 
@@ -85,7 +84,7 @@ func Load(args []string) (*Config, error) {
 	if configPath != "" {
 		if err := loadFromJSON(configPath, config, fs); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
-				log.Println(
+				slog.Warn(
 					"json config file not found, copy config.example.json to config.json or use env/flags",
 					slog.String("path", configPath),
 				)

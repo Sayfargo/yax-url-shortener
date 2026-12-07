@@ -141,7 +141,7 @@ func (s *HTTPServer) loadOrGenerateCert() (tls.Certificate, error) {
 
 	keyPath := s.keyFile
 	if keyPath == "" {
-		certPath = filepath.Join("cert", "key.pem")
+		keyPath = filepath.Join("cert", "key.pem")
 	}
 
 	if _, errCert := os.Stat(certPath); errCert == nil {
