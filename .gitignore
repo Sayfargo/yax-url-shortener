@@ -24,3 +24,9 @@ vendor/
 
 # env
 .env
+
+# TLS certificate
+*.pem
+
+# JSON config
+config.json

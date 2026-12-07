@@ -1,0 +1,19 @@
+{
+  "server": {
+    "server_address": ":8080",
+    "base_url": "http://localhost:8080",
+    "enable_https": false,
+    "tls_cert_file": "/path/to/cert.pem",
+    "tls_key_file": "/path/to/key.pem"
+  },
+  "postgres": {
+    "database_dsn": "postgres://user:password@localhost:5432/dbname?sslmode=disable"
+  },
+  "file_storage": {
+    "file_storage_path": "/tmp/short-url-db.json"
+  },
+  "audit": {
+    "audit_file": "/var/log/audit.log",
+    "audit_url": "http://localhost:9000/audit"
+  }
+}

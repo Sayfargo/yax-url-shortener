@@ -17,6 +17,14 @@ type Config struct {
 	// BaseURL — базовый адрес (префикс), используемый для формирования итоговых сокращенных ссылок.
 	// Настраивается через короткий флаг -b или переменную окружения BASE_URL.
 	BaseURL string `env:"BASE_URL"`
+
+	// EnableHTTPS — флаг включения защищенного протокола HTTPS при запуске веб-сервера.
+	// Настраивается через короткий флаг -s или переменную окружения ENABLE_HTTPS.
+	EnableHTTPS bool `env:"ENABLE_HTTPS"`
+	// CertFile - путь к файлу с TLS сертификатом.
+	CertFile string `env:"TLS_CERT_FILE"`
+	// KeyFile - путь к файлу с TLS ключом.
+	KeyFile string `env:"TLS_KEY_FILE"`
 }
 
 // RegisterFlags связывает поля структуры [Config] с соответствующими флагами командной строки
@@ -44,6 +52,13 @@ func RegisterFlags(fs *flag.FlagSet) *Config {
 		"b",
 		"http://localhost:8080",
 		"Base URL",
+	)
+
+	fs.BoolVar(
+		&serverCfg.EnableHTTPS,
+		"s",
+		false,
+		"Enable HTTPS",
 	)
 
 	return serverCfg
