@@ -29,3 +29,13 @@ type UserURL struct {
 	// OriginalURL — исходный длинный веб-адрес, связанный с этой короткой ссылкой.
 	OriginalURL string `json:"original_url"`
 }
+
+// GetStatsResponse описывает элемнт структуры ответа, содержащий
+// информацию об общем количестве сокращенных URL ссылок в сервисе,
+// а так же количестве пользователей, которые пользуются сервисом.
+type Stats struct {
+	// URLCount - количество сокращенных URL ссылок
+	URLCount int `json:"urls"`
+	// UserCount - количество пользователей в системе
+	UserCount int `json:"users"`
+}
