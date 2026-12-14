@@ -10,6 +10,68 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestGetStats(t *testing.T) {
+	user1 := uuid.New()
+	user2 := uuid.New()
+
+	type seedRow struct {
+		code      string
+		userID    uuid.UUID
+		isDeleted bool
+	}
+
+	tests := []struct {
+		name     string
+		rows     []seedRow
+		expected model.Stats
+	}{
+		{
+			name:     "empty database",
+			rows:     nil,
+			expected: model.Stats{URLCount: 0, UserCount: 0},
+		},
+		{
+			name: "counts unique users and active urls",
+			rows: []seedRow{
+				{"c1", user1, false},
+				{"c2", user1, false},
+				{"c3", user2, false},
+			},
+			expected: model.Stats{URLCount: 3, UserCount: 2},
+		},
+		{
+			name: "excludes deleted urls from url count",
+			rows: []seedRow{
+				{"c1", user1, false},
+				{"c2", user1, true},
+				{"c3", user2, true},
+			},
+			expected: model.Stats{URLCount: 1, UserCount: 2},
+		},
+	}
+
+	queryCreate := `INSERT INTO shortened_urls 
+						(uuid, short_code, original_url, user_id, is_deleted)
+					VALUES ($1, $2, $3, $4, $5)`
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cleanDB(t)
+			ctx := context.Background()
+			repo := newRepo(t)
+
+			for _, r := range tt.rows {
+				_, err := testPool.Exec(ctx, queryCreate, uuid.New(), r.code, "https://example.com", r.userID, r.isDeleted)
+				require.NoError(t, err)
+			}
+
+			stats, err := repo.GetStats(ctx)
+			require.NoError(t, err)
+			require.Equal(t, tt.expected, stats)
+		})
+	}
+}
+
 func TestSoftDeleteURLs_DoesNotDeleteOtherUsersURLs(t *testing.T) {
 	cleanDB(t)
 

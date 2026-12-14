@@ -89,6 +89,30 @@ func (r *CacheRepository) GetURLs(ctx context.Context, uid uuid.UUID) ([]model.S
 
 }
 
+// GetStats возвращает структуру с записанной статистикой по количеству сокращенных ссылок
+// и уникальным пользователям в сервисе.
+func (r *CacheRepository) GetStats(ctx context.Context) (model.Stats, error) {
+	if err := ctx.Err(); err != nil {
+		return model.Stats{}, err
+	}
+	var (
+		urlCount    int
+		uniqueUsers = map[uuid.UUID]struct{}{}
+	)
+	for _, val := range r.c.Snapshot() {
+		if rec, ok := val.(model.ShortenedURL); ok {
+			if !rec.IsDeleted {
+				urlCount++
+			}
+			_, ok := uniqueUsers[rec.UserID]
+			if !ok {
+				uniqueUsers[rec.UserID] = struct{}{}
+			}
+		}
+	}
+	return model.Stats{UserCount: len(uniqueUsers), URLCount: urlCount}, nil
+}
+
 // Get возвращает оригинальный длинный URL по его короткому буквенно-цифровому коду.
 //
 // Метод предварительно проверяет состояние контекста [context.Context].

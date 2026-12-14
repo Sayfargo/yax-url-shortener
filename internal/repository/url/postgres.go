@@ -26,16 +26,33 @@ func NewPgRepo(pool *pgxpool.Pool) *PostgresRepository {
 	}
 }
 
+// GetStats возвращает общее количество сокращенных URL в сервисе и количество пользователей сервиса.
+func (pr *PostgresRepository) GetStats(ctx context.Context) (model.Stats, error) {
+	var userCount, urlCount int
+	query := `
+		SELECT 
+    	COUNT(DISTINCT user_id) AS user_count,
+    	COUNT(*) FILTER (WHERE is_deleted = false) AS code_count
+		FROM shortened_urls;;
+	`
+
+	err := pr.pool.QueryRow(ctx, query).Scan(&userCount, &urlCount)
+	if err != nil {
+		return model.Stats{}, fmt.Errorf("pgx pool query row scan: %w", err)
+	}
+
+	return model.Stats{
+		URLCount:  urlCount,
+		UserCount: userCount,
+	}, nil
+}
+
 // SoftDeleteURLs выполняет мягкое (логическое) удаление пачки коротких кодов,
 // принадлежащих конкретному пользователю, переключая флаг is_deleted в true.
 //
 // Метод предварительно проверяет состояние контекста [context.Context].
 // Возвращает ошибку при сбое выполнения SQL-запроса.
 func (pr *PostgresRepository) SoftDeleteURLs(ctx context.Context, uid uuid.UUID, shortCodes ...string) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-
 	query := `
         UPDATE shortened_urls
         SET is_deleted = true
@@ -57,10 +74,6 @@ func (pr *PostgresRepository) SoftDeleteURLs(ctx context.Context, uid uuid.UUID,
 // Метод предварительно проверяет состояние контекста [context.Context].
 // Если записей не найдено, возвращает специальную ошибку [ErrNoRows].
 func (pr *PostgresRepository) GetURLs(ctx context.Context, uid uuid.UUID) ([]model.ShortenedURL, error) {
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-
 	query := `SELECT uuid, short_code, original_url, user_id FROM shortened_urls WHERE user_id = $1 AND is_deleted = false`
 
 	urls := make([]model.ShortenedURL, 0, 32)
@@ -100,10 +113,6 @@ func (pr *PostgresRepository) GetURLs(ctx context.Context, uid uuid.UUID) ([]mod
 //   - [ErrNotExists]: если переданный короткий код отсутствует в базе данных.
 //   - [ErrRowGone]: если запись найдена, но ссылка была мягко удалена пользователем.
 func (pr *PostgresRepository) Get(ctx context.Context, shortCode string) (string, error) {
-	if ctx.Err() != nil {
-		return "", ctx.Err()
-	}
-
 	query := `SELECT original_url, is_deleted FROM shortened_urls WHERE short_code = $1`
 
 	var (
@@ -134,10 +143,6 @@ func (pr *PostgresRepository) Get(ctx context.Context, shortCode string) (string
 // В случае коллизии дубликата короткого кода, транзакция откатывается, а метод возвращает
 // типизированную ошибку [BatchConflictError], содержащую индекс проблемного элемента.
 func (pr *PostgresRepository) CreateBatch(ctx context.Context, shortenedURLs []model.ShortenedURL) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-
 	tx, err := pr.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("pool begin tx: %w", err)
@@ -201,10 +206,6 @@ func (pr *PostgresRepository) CreateBatch(ctx context.Context, shortenedURLs []m
 //     была ли запись добавлена (xmax = 0) или обновлена (xmax > 0). Если произошел апдейт дубликата,
 //     метод возвращает ошибку [OriginalURLConflictError], содержащую ранее сгенерированный код.
 func (pr *PostgresRepository) Create(ctx context.Context, shortenedURL model.ShortenedURL) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-
 	query := `
 		INSERT INTO shortened_urls (uuid, short_code, original_url, user_id, is_deleted)
 		VALUES ($1, $2, $3, $4, $5)
