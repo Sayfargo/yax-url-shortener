@@ -163,10 +163,17 @@ func New(cfg *config.Config, log *slog.Logger) (*App, error) {
 	h.RegisterPublicAPI(rootRouter)
 	rootRouter.Group(func(r chi.Router) {
 		r.Use(middleware.Auth(string(secretKey)))
-
 		h.RegisterPrivateAPI(r)
 	})
-
+	m, err := middleware.SubnetAuth(cfg.Server.TrustedSubnet)
+	if err != nil {
+		log.Error("subnet auth", "err", err)
+		return nil, fmt.Errorf("init subnet auth middleware: %w", err)
+	}
+	rootRouter.Group(func(r chi.Router) {
+		r.Use(m)
+		h.RegisterTrustedSubnetAPI(r)
+	})
 	httpServer := httpserver.New(rootRouter, cfg.Server, log)
 
 	app.server = httpServer

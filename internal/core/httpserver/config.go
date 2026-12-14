@@ -25,6 +25,8 @@ type Config struct {
 	CertFile string `env:"TLS_CERT_FILE"`
 	// KeyFile - путь к файлу с TLS ключом.
 	KeyFile string `env:"TLS_KEY_FILE"`
+	// TrustedSubnet - строковое представление бесклассовой адресации (CIDR)
+	TrustedSubnet string `env:"TRUSTED_SUBNET"`
 }
 
 // RegisterFlags связывает поля структуры [Config] с соответствующими флагами командной строки
@@ -59,6 +61,13 @@ func RegisterFlags(fs *flag.FlagSet) *Config {
 		"s",
 		false,
 		"Enable HTTPS",
+	)
+
+	fs.StringVar(
+		&serverCfg.TrustedSubnet,
+		"t",
+		"",
+		"Classless Inter-Domain Routing",
 	)
 
 	return serverCfg
