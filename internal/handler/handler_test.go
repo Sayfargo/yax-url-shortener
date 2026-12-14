@@ -23,6 +23,55 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestGetStats_Success(t *testing.T) {
+	mockSvc := NewMockURLShortener(t)
+	mockAudit := NewMockAuditService(t)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ctx := context.Background()
+	expectedUserCount := 4
+	expectedURLCount := 16
+	actual := model.Stats{}
+
+	mockSvc.EXPECT().GetStats(ctx).Return(model.Stats{UserCount: expectedUserCount, URLCount: expectedURLCount}, nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/internal/stats", nil)
+
+	handler := New(mockSvc, log, nil, mockAudit)
+	rw := httptest.NewRecorder()
+
+	handler.GetStats(rw, req)
+	resp := rw.Result()
+	defer resp.Body.Close()
+
+	data, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+
+	err = json.Unmarshal(data, &actual)
+	require.NoError(t, err)
+
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, expectedUserCount, actual.UserCount)
+	assert.Equal(t, expectedURLCount, actual.URLCount)
+}
+
+func TestGetStats_UnexpectedError(t *testing.T) {
+	mockSvc := NewMockURLShortener(t)
+	mockAudit := NewMockAuditService(t)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ctx := context.Background()
+
+	mockSvc.EXPECT().GetStats(ctx).Return(model.Stats{}, errors.New("some error"))
+	req := httptest.NewRequest(http.MethodGet, "/api/internal/stats", nil)
+
+	handler := New(mockSvc, log, nil, mockAudit)
+	rw := httptest.NewRecorder()
+
+	handler.GetStats(rw, req)
+	resp := rw.Result()
+	defer resp.Body.Close()
+
+	assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+}
+
 func TestDeleteURLs_UnexpectedError(t *testing.T) {
 	mockSvc := NewMockURLShortener(t)
 	mockAudit := NewMockAuditService(t)
