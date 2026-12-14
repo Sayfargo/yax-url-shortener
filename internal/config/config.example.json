@@ -5,5 +5,6 @@
     "database_dsn": "",
     "enable_https": true,
     "audit_file": "/path/to/audit.log",
-    "audit_url": "http://localhost:8081"
+    "audit_url": "http://localhost:8081",
+    "trusted_subnet": "192.168.1.0/24"
 }

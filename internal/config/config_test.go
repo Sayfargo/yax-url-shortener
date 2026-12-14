@@ -68,6 +68,7 @@ func TestConfigLoad_WithFlags(t *testing.T) {
 	expectedFileStoragePath := "./urls.json"
 	expectedAuditFile := "./audit.log"
 	expectedAuditURL := "http://localhost:8081/audit"
+	expectedTrustedSubnet := "192.168.1.0/24"
 
 	t.Setenv("SERVER_ADDRESS", "")
 	t.Setenv("BASE_URL", "")
@@ -75,10 +76,12 @@ func TestConfigLoad_WithFlags(t *testing.T) {
 	t.Setenv("DATABASE_DSN", "")
 	t.Setenv("AUDIT_FILE", "")
 	t.Setenv("AUDIT_URL", "")
+	t.Setenv("TRUSTED_SUBNET", "")
 
 	args := []string{
 		"-a", expectedAddr,
 		"-b", expectedbaseURL,
+		"-t", expectedTrustedSubnet,
 		"-d", expectedDsn,
 		"-f", expectedFileStoragePath,
 		"--audit-file", expectedAuditFile,
@@ -89,6 +92,7 @@ func TestConfigLoad_WithFlags(t *testing.T) {
 
 	assert.Equal(t, expectedAddr, config.Server.Addr)
 	assert.Equal(t, expectedbaseURL, config.Server.BaseURL)
+	assert.Equal(t, expectedTrustedSubnet, config.Server.TrustedSubnet)
 	assert.Equal(t, expectedDsn, config.DB.DBDsn)
 	assert.Equal(t, expectedFileStoragePath, config.FileStorage.FilePath)
 	assert.Equal(t, expectedAuditFile, config.Audit.File)
@@ -104,6 +108,7 @@ func TestConfigLoad_WithEnv(t *testing.T) {
 	expectedFileStoragePath := "./urls.json"
 	expectedAuditFile := "./audit.log"
 	expectedAuditURL := "http://localhost:8081/audit"
+	expectedTrustedSubnet := "192.168.1.0/24"
 
 	t.Setenv("SERVER_ADDRESS", expectedAddr)
 	t.Setenv("BASE_URL", expectedbaseURL)
@@ -111,6 +116,7 @@ func TestConfigLoad_WithEnv(t *testing.T) {
 	t.Setenv("FILE_STORAGE_PATH", expectedFileStoragePath)
 	t.Setenv("AUDIT_FILE", expectedAuditFile)
 	t.Setenv("AUDIT_URL", expectedAuditURL)
+	t.Setenv("TRUSTED_SUBNET", expectedTrustedSubnet)
 
 	args := []string{}
 	config, err := Load(args)
@@ -118,6 +124,7 @@ func TestConfigLoad_WithEnv(t *testing.T) {
 
 	assert.Equal(t, expectedAddr, config.Server.Addr)
 	assert.Equal(t, expectedbaseURL, config.Server.BaseURL)
+	assert.Equal(t, expectedTrustedSubnet, config.Server.TrustedSubnet)
 	assert.Equal(t, expectedDsn, config.DB.DBDsn)
 	assert.Equal(t, expectedFileStoragePath, config.FileStorage.FilePath)
 	assert.Equal(t, expectedAuditFile, config.Audit.File)
@@ -168,13 +175,15 @@ func TestConfigLoad_WithJSONOnly(t *testing.T) {
 	t.Setenv("DATABASE_DSN", "")
 	t.Setenv("FILE_STORAGE_PATH", "")
 	t.Setenv("ENABLE_HTTPS", "")
+	t.Setenv("TRUSTED_SUBNET", "")
 
 	jsonContent := `{
 		"server_address": "localhost:7070",
 		"base_url": "http://localhost:7070",
 		"file_storage_path": "/tmp/json_urls.db",
 		"database_dsn": "postgres://json:pass@localhost:5432/db",
-		"enable_https": true
+		"enable_https": true,
+		"trusted_subnet": "192.168.1.0/24"
 	}`
 	cfgPath := createTempJSONConfig(t, jsonContent)
 
@@ -183,6 +192,7 @@ func TestConfigLoad_WithJSONOnly(t *testing.T) {
 
 	assert.Equal(t, "localhost:7070", cfg.Server.Addr)
 	assert.Equal(t, "http://localhost:7070", cfg.Server.BaseURL)
+	assert.Equal(t, "192.168.1.0/24", cfg.Server.TrustedSubnet)
 	assert.Equal(t, "/tmp/json_urls.db", cfg.FileStorage.FilePath)
 	assert.Equal(t, "postgres://json:pass@localhost:5432/db", cfg.DB.DBDsn)
 	assert.True(t, cfg.Server.EnableHTTPS)
@@ -212,7 +222,8 @@ func TestConfigLoad_Priority_EnvOverFlagsOverJSON(t *testing.T) {
 		"base_url": "http://json:8080",
 		"file_storage_path": "/json/storage.db",
 		"database_dsn": "postgres://json:5432/db",
-		"enable_https": true
+		"enable_https": true,
+		"trusted_subnet": "192.168.2.0/24"
 	}`
 	cfgPath := createTempJSONConfig(t, jsonContent)
 
@@ -220,11 +231,13 @@ func TestConfigLoad_Priority_EnvOverFlagsOverJSON(t *testing.T) {
 		"--config", cfgPath,
 		"-a", "flag:9090",
 		"-b", "http://flag:9090",
+		"-t", "192.168.1.0/24",
 	}
 
 	t.Setenv("JSON_CONFIG", "")
 	t.Setenv("SERVER_ADDRESS", "env:10000")
 	t.Setenv("BASE_URL", "")
+	t.Setenv("TRUSTED_SUBNET", "192.168.1.0/24")
 	t.Setenv("FILE_STORAGE_PATH", "")
 	t.Setenv("DATABASE_DSN", "")
 	t.Setenv("ENABLE_HTTPS", "")
@@ -238,6 +251,7 @@ func TestConfigLoad_Priority_EnvOverFlagsOverJSON(t *testing.T) {
 
 	assert.Equal(t, "/json/storage.db", cfg.FileStorage.FilePath)
 	assert.Equal(t, "postgres://json:5432/db", cfg.DB.DBDsn)
+	assert.Equal(t, "192.168.1.0/24", cfg.Server.TrustedSubnet)
 	assert.True(t, cfg.Server.EnableHTTPS)
 }
 

@@ -15,6 +15,7 @@ type fileConfig struct {
 	EnableHTTPS     *bool   `json:"enable_https"`
 	AuditFile       *string `json:"audit_file"`
 	AuditURL        *string `json:"audit_url"`
+	TrustedSubnet   *string `json:"trusted_subnet"`
 }
 
 func loadFromJSON(path string, cfg *Config, fs *flag.FlagSet) error {
@@ -53,6 +54,9 @@ func loadFromJSON(path string, cfg *Config, fs *flag.FlagSet) error {
 	}
 	if fcfg.AuditURL != nil && !explicitFlags["audit-url"] {
 		cfg.Audit.URL = *fcfg.AuditURL
+	}
+	if fcfg.TrustedSubnet != nil && !explicitFlags["t"] {
+		cfg.Server.TrustedSubnet = *fcfg.TrustedSubnet
 	}
 
 	return nil
