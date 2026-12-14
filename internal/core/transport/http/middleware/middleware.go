@@ -5,8 +5,11 @@ package middleware
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -24,6 +27,43 @@ type Middleware func(http.Handler) http.Handler
 type Logger interface {
 	// Info записывает информационное сообщение с произвольным набором атрибутов структурированного лога.
 	Info(msg string, args ...any)
+	Warn(msg string, args ...any)
+	Error(msg string, args ...any)
+}
+
+const (
+	realIPHeader = "X-Real-IP"
+)
+
+// SubnetAuth проверяет, что IP-адрес из заголовка X-Real-IP входит в доверенную подсеть.
+func SubnetAuth(trustedSubnet string) (Middleware, error) {
+	prefix, err := netip.ParsePrefix(trustedSubnet)
+	if err != nil {
+		return nil, fmt.Errorf("parse trusted subnet %q: %w", trustedSubnet, err)
+	}
+	return func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			l, ok := r.Context().Value(ctxkeys.LoggerKey).(Logger)
+			if !ok {
+				log.Println("failed to get logger from request context")
+				l = slog.Default()
+			}
+
+			realIP := r.Header.Get(realIPHeader)
+			addr, err := netip.ParseAddr(realIP)
+			if err != nil || !prefix.Contains(addr) {
+				l.Warn("access denied by subnet auth", slog.String("real_ip", realIP))
+				http.Error(
+					w,
+					http.StatusText(http.StatusForbidden),
+					http.StatusForbidden,
+				)
+				return
+			}
+
+			h.ServeHTTP(w, r)
+		})
+	}, nil
 }
 
 // Auth возвращает middleware для аутентификации пользователей на основе зашифрованной куки сессии ("uid").
@@ -115,23 +155,23 @@ func Auth(secretKey string) Middleware {
 func Logging(log Logger) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-
 			rw := httpreponse.New(w)
-
 			start := time.Now()
+
+			r = r.WithContext(context.WithValue(r.Context(), ctxkeys.LoggerKey, log))
 
 			next.ServeHTTP(rw, r)
 
-			duration := time.Since(start)
-
-			log.Info(
-				"HTTP Request done",
-				slog.String("URI", r.RequestURI),
-				slog.String("Method", r.Method),
-				slog.Int("status", rw.GetStatusCode()),
-				slog.Duration("latency", duration),
-				slog.Int("size", rw.GetBodySize()),
-			)
+			defer func() {
+				log.Info(
+					"HTTP Request done",
+					slog.String("uri", r.RequestURI),
+					slog.String("method", r.Method),
+					slog.Int("status", rw.GetStatusCode()),
+					slog.Duration("latency", time.Since(start)),
+					slog.Int("size", rw.GetBodySize()),
+				)
+			}()
 		})
 	}
 }

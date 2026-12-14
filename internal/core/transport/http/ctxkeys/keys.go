@@ -10,4 +10,5 @@ const (
 	//
 	// Ожидается, что значение, хранящееся по этому ключу, имеет тип string.
 	UserIDKey contextKey = "userID"
+	LoggerKey contextKey = "logger"
 )

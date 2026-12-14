@@ -36,6 +36,84 @@ func (m *MockLogger) Info(msg string, args ...any) {
 	}
 }
 
+func (m *MockLogger) Warn(msg string, args ...any) {
+	m.Message = msg
+	m.Attrs = make(map[string]any)
+
+	for _, arg := range args {
+		if attr, ok := arg.(slog.Attr); ok {
+			m.Attrs[attr.Key] = attr.Value.Any()
+		}
+	}
+}
+
+func (m *MockLogger) Error(msg string, args ...any) {
+	m.Message = msg
+	m.Attrs = make(map[string]any)
+
+	for _, arg := range args {
+		if attr, ok := arg.(slog.Attr); ok {
+			m.Attrs[attr.Key] = attr.Value.Any()
+		}
+	}
+}
+
+func TestSubnetAuthMiddleware_RequestWithCorrectHeader(t *testing.T) {
+	router := chi.NewRouter()
+	m, err := SubnetAuth("192.168.1.0/24")
+	require.NoError(t, err)
+	router.Use(m)
+	router.Get("/api/urls", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	server := httptest.NewServer(router)
+	defer server.Close()
+	req, err := http.NewRequest(http.MethodGet, server.URL+"/api/urls", nil)
+	req.Header.Set("X-Real-IP", "192.168.1.42")
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
+func TestSubnetAuthMiddleware_RequestWithIncorrectHeader(t *testing.T) {
+	router := chi.NewRouter()
+	m, err := SubnetAuth("192.168.1.0/24")
+	require.NoError(t, err)
+	router.Use(m)
+	router.Get("/api/urls", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	server := httptest.NewServer(router)
+	defer server.Close()
+	req, err := http.NewRequest(http.MethodGet, server.URL+"/api/urls", nil)
+	req.Header.Set("X-Real-IP", "$#@!(0009)")
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+}
+
+func TestSubnetAuthMiddleware_RequestWithUntrustedIP(t *testing.T) {
+	router := chi.NewRouter()
+	m, err := SubnetAuth("192.168.1.0/24")
+	require.NoError(t, err)
+	router.Use(m)
+	router.Get("/api/urls", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	server := httptest.NewServer(router)
+	defer server.Close()
+	req, err := http.NewRequest(http.MethodGet, server.URL+"/api/urls", nil)
+	req.Header.Set("X-Real-IP", "192.168.2.42")
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+}
 func TestAuthMiddleware_RequestWithNoUserIDInCookie(t *testing.T) {
 	router := chi.NewRouter()
 
