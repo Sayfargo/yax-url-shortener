@@ -8,6 +8,9 @@ import (
 	"net"
 	"time"
 
+	shortenv1 "github.com/Sayfargo/yax-url-shortener/api/shorten/v1"
+	"github.com/Sayfargo/yax-url-shortener/internal/core/transport/grpc/interceptor"
+	"github.com/Sayfargo/yax-url-shortener/internal/grpcapi"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 )
@@ -18,16 +21,17 @@ type GRPCServer struct {
 	addr string
 }
 
-func New(l *slog.Logger, addr string, tlsConfig *tls.Config) *GRPCServer {
+func New(l *slog.Logger, addr string, tlsConfig *tls.Config, secretKey string, serverAPI *grpcapi.ServerAPI) *GRPCServer {
 	var opts []grpc.ServerOption
 
 	if tlsConfig != nil {
 		opts = append(opts, grpc.Creds(credentials.NewTLS(tlsConfig)))
 	}
 
+	opts = append(opts, grpc.UnaryInterceptor(interceptor.AuthInterceptor(secretKey, shortenv1.ShortenerService_ExpandURL_FullMethodName)))
+
 	srv := grpc.NewServer(opts...)
-	// регистрация api слоя где описан функционал
-	// shortenv1.RegisterShortenerServiceServer()
+	shortenv1.RegisterShortenerServiceServer(srv, serverAPI)
 	return &GRPCServer{
 		s:    srv,
 		l:    l,

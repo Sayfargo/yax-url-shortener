@@ -35,9 +35,11 @@ build-info:
 run-shortener:
 	go run ./cmd/shortener \
 		-a $$SERVER_ADDRESS \
+		-ga $$GRPC_SERVER_ADDRESS \
 		-d $$DATABASE_DSN \
 		-f $$FILE_STORAGE_PATH \
 		--audit-file $$AUDIT_FILE \
+		-t $$TRUSTED_SUBNET \
 		-s
 
 # Удаление скомпилированного бинарника

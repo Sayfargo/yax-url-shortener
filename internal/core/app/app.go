@@ -23,6 +23,7 @@ import (
 	"github.com/Sayfargo/yax-url-shortener/internal/core/grpcserver"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/httpserver"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/transport/http/middleware"
+	"github.com/Sayfargo/yax-url-shortener/internal/grpcapi"
 	"github.com/Sayfargo/yax-url-shortener/internal/handler"
 	"github.com/Sayfargo/yax-url-shortener/internal/repository/url"
 	"github.com/Sayfargo/yax-url-shortener/internal/service"
@@ -192,8 +193,9 @@ func New(cfg *config.Config, log *slog.Logger) (*App, error) {
 		}
 	}
 
+	serverAPI := grpcapi.NewServer(svc, log, auditService)
 	httpServer := httpserver.New(rootRouter, cfg.Server, log, tlsCfg)
-	gRPCServer := grpcserver.New(log, cfg.Server.GRPCServerAddress, tlsCfg)
+	gRPCServer := grpcserver.New(log, cfg.Server.GRPCServerAddress, tlsCfg, secretKey, serverAPI)
 
 	app.server = httpServer
 	app.gRPCServer = gRPCServer
