@@ -8,14 +8,15 @@ import (
 )
 
 type fileConfig struct {
-	ServerAddress   *string `json:"server_address"`
-	BaseURL         *string `json:"base_url"`
-	FileStoragePath *string `json:"file_storage_path"`
-	DatabaseDSN     *string `json:"database_dsn"`
-	EnableHTTPS     *bool   `json:"enable_https"`
-	AuditFile       *string `json:"audit_file"`
-	AuditURL        *string `json:"audit_url"`
-	TrustedSubnet   *string `json:"trusted_subnet"`
+	ServerAddress     *string `json:"server_address"`
+	GRPCServerAddress *string `json:"grpc_server_address"`
+	BaseURL           *string `json:"base_url"`
+	FileStoragePath   *string `json:"file_storage_path"`
+	DatabaseDSN       *string `json:"database_dsn"`
+	EnableHTTPS       *bool   `json:"enable_https"`
+	AuditFile         *string `json:"audit_file"`
+	AuditURL          *string `json:"audit_url"`
+	TrustedSubnet     *string `json:"trusted_subnet"`
 }
 
 func loadFromJSON(path string, cfg *Config, fs *flag.FlagSet) error {
@@ -36,6 +37,9 @@ func loadFromJSON(path string, cfg *Config, fs *flag.FlagSet) error {
 
 	if fcfg.ServerAddress != nil && !explicitFlags["a"] {
 		cfg.Server.Addr = *fcfg.ServerAddress
+	}
+	if fcfg.GRPCServerAddress != nil && !explicitFlags["ga"] {
+		cfg.Server.GRPCServerAddress = *fcfg.GRPCServerAddress
 	}
 	if fcfg.BaseURL != nil && !explicitFlags["b"] {
 		cfg.Server.BaseURL = *fcfg.BaseURL
