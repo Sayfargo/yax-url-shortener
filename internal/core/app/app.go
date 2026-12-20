@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,11 +14,13 @@ import (
 
 	_ "net/http/pprof"
 
+	"github.com/Sayfargo/yax-url-shortener/certs"
 	"github.com/Sayfargo/yax-url-shortener/internal/audit"
 	"github.com/Sayfargo/yax-url-shortener/internal/config"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/cache"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/db/postgres"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/filestorage"
+	"github.com/Sayfargo/yax-url-shortener/internal/core/grpcserver"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/httpserver"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/transport/http/middleware"
 	"github.com/Sayfargo/yax-url-shortener/internal/handler"
@@ -26,6 +29,7 @@ import (
 	"github.com/Sayfargo/yax-url-shortener/pkg/generator"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/errgroup"
 
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
 )
@@ -34,7 +38,8 @@ import (
 // HTTP-сервер, пулы соединений и слой бизнес-логики.
 type App struct {
 	// Server управляет жизненным циклом HTTP-сервера.
-	server *httpserver.HTTPServer
+	server     *httpserver.HTTPServer
+	gRPCServer *grpcserver.GRPCServer
 	// DB хранит пул соединений с PostgreSQL. Может быть nil, если выбран другой тип хранилища.
 	db *pgxpool.Pool
 	// Storage управляет дескриптором файла для сохранения кэша на диск. Может быть nil.
@@ -174,9 +179,24 @@ func New(cfg *config.Config, log *slog.Logger) (*App, error) {
 		r.Use(m)
 		h.RegisterTrustedSubnetAPI(r)
 	})
-	httpServer := httpserver.New(rootRouter, cfg.Server, log)
+
+	var tlsCfg *tls.Config
+	if cfg.Server.EnableHTTPS {
+		cert, err := certs.LoadOrGenerateCert(cfg.Server.CertFile, cfg.Server.KeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("load or generate cert: %w", err)
+		}
+		tlsCfg = &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			MinVersion:   tls.VersionTLS12,
+		}
+	}
+
+	httpServer := httpserver.New(rootRouter, cfg.Server, log, tlsCfg)
+	gRPCServer := grpcserver.New(log, cfg.Server.GRPCServerAddress, tlsCfg)
 
 	app.server = httpServer
+	app.gRPCServer = gRPCServer
 	app.db = db
 	app.storage = fileStorage
 	app.svc = svc
@@ -192,9 +212,7 @@ func New(cfg *config.Config, log *slog.Logger) (*App, error) {
 // Перед завершением метод гарантирует безопасное закрытие всех активных ресурсов:
 // файлового хранилища (сброс кэша) и пула базы данных PostgreSQL через [errors.Join].
 func (a *App) Run(ctx context.Context) (errs error) {
-
 	defer func() {
-
 		if a.storage != nil {
 			if err := a.storage.Close(); err != nil {
 				errs = errors.Join(errs, fmt.Errorf("file storage close: %w", err))
@@ -212,23 +230,21 @@ func (a *App) Run(ctx context.Context) (errs error) {
 		}
 	}()
 
-	a.svc.StartDeleteWorker(ctx)
-	a.auditSvc.StartAuditWorkerPool(ctx)
+	g, gctx := errgroup.WithContext(ctx)
 
-	if err := a.server.Run(ctx); err != nil {
-		errs = errors.Join(errs, fmt.Errorf("server run: %w", err))
-	}
+	a.svc.StartDeleteWorker(gctx)
+	a.auditSvc.StartAuditWorkerPool(gctx)
+
+	g.Go(func() error { return a.server.Run(gctx) })
+	g.Go(func() error { return a.gRPCServer.Run(gctx) })
+
+	errs = g.Wait()
 
 	a.svc.Wait()
 
-	graceCtx, cancel := context.WithTimeout(context.Background(), time.Second*5)
+	graceCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-
 	a.auditSvc.Shutdown(graceCtx)
 
-	if errs != nil {
-		return errs
-	}
-
-	return nil
+	return errs
 }
