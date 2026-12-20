@@ -27,6 +27,10 @@ type Config struct {
 	KeyFile string `env:"TLS_KEY_FILE"`
 	// TrustedSubnet - строковое представление бесклассовой адресации (CIDR)
 	TrustedSubnet string `env:"TRUSTED_SUBNET"`
+	// GRPCServerAddress - сетевой адрес и порт, на которых gRPC сервер будет слушать
+	// входящие unary запросы от клиента. Настраивается через короткий флаг -ga
+	// или переменную окружеия GRPC_SERVER_ADDRESS
+	GRPCServerAddress string `env:"GRPC_SERVER_ADDRESS"`
 }
 
 // RegisterFlags связывает поля структуры [Config] с соответствующими флагами командной строки
@@ -68,6 +72,13 @@ func RegisterFlags(fs *flag.FlagSet) *Config {
 		"t",
 		"",
 		"Classless Inter-Domain Routing",
+	)
+
+	fs.StringVar(
+		&serverCfg.GRPCServerAddress,
+		"ga",
+		"",
+		"gRPC server address",
 	)
 
 	return serverCfg

@@ -19,7 +19,7 @@ func TestHTTPServer_Run_Success(t *testing.T) {
 	}
 
 	handler := http.NewServeMux()
-	httpServer := New(handler, cfg, discardLogger)
+	httpServer := New(handler, cfg, discardLogger, nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -49,7 +49,7 @@ func TestHTTPServer_Run_InvalidAddr(t *testing.T) {
 	}
 	handler := http.NewServeMux()
 
-	httpServer := New(handler, cfg, discardLogger)
+	httpServer := New(handler, cfg, discardLogger, nil)
 	ctx := context.Background()
 
 	err := httpServer.Run(ctx)

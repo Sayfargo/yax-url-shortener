@@ -36,7 +36,7 @@ func Example() {
 	})
 
 	// 2. Инициализируем сервер
-	server := New(handler, cfg, log)
+	server := New(handler, cfg, log, nil)
 
 	// Создаем контекст с возможностью отмены для управления жизненным циклом
 	ctx, cancel := context.WithCancel(context.Background())
