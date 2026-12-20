@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sayfargo/yax-url-shortener/internal/core/transport/http/ctxkeys"
+	"github.com/Sayfargo/yax-url-shortener/internal/core/transport/ctxkeys"
 	httprequest "github.com/Sayfargo/yax-url-shortener/internal/core/transport/http/request"
 	httpreponse "github.com/Sayfargo/yax-url-shortener/internal/core/transport/http/response"
 	mycrypto "github.com/Sayfargo/yax-url-shortener/pkg/crypto"
