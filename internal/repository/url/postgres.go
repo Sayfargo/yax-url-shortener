@@ -50,7 +50,6 @@ func (pr *PostgresRepository) GetStats(ctx context.Context) (model.Stats, error)
 // SoftDeleteURLs выполняет мягкое (логическое) удаление пачки коротких кодов,
 // принадлежащих конкретному пользователю, переключая флаг is_deleted в true.
 //
-// Метод предварительно проверяет состояние контекста [context.Context].
 // Возвращает ошибку при сбое выполнения SQL-запроса.
 func (pr *PostgresRepository) SoftDeleteURLs(ctx context.Context, uid uuid.UUID, shortCodes ...string) error {
 	query := `
@@ -71,7 +70,6 @@ func (pr *PostgresRepository) SoftDeleteURLs(ctx context.Context, uid uuid.UUID,
 // GetURLs возвращает список всех активных (не удаленных логически) записей [model.ShortenedURL],
 // созданных указанным пользователем [uid].
 //
-// Метод предварительно проверяет состояние контекста [context.Context].
 // Если записей не найдено, возвращает специальную ошибку [ErrNoRows].
 func (pr *PostgresRepository) GetURLs(ctx context.Context, uid uuid.UUID) ([]model.ShortenedURL, error) {
 	query := `SELECT uuid, short_code, original_url, user_id FROM shortened_urls WHERE user_id = $1 AND is_deleted = false`
@@ -108,7 +106,6 @@ func (pr *PostgresRepository) GetURLs(ctx context.Context, uid uuid.UUID) ([]mod
 
 // Get возвращает оригинальный длинный URL по его короткому буквенно-цифровому коду.
 //
-// Метод предварительно проверяет состояние контекста [context.Context].
 // Возвращаемые ошибки:
 //   - [ErrNotExists]: если переданный короткий код отсутствует в базе данных.
 //   - [ErrRowGone]: если запись найдена, но ссылка была мягко удалена пользователем.
@@ -139,7 +136,6 @@ func (pr *PostgresRepository) Get(ctx context.Context, shortCode string) (string
 // CreateBatch атомарно сохраняет массив сокращенных ссылок в рамках единой транзакции
 // с использованием конвейерных пакетных запросов PostgreSQL ([pgx.Batch]).
 //
-// Метод предварительно проверяет состояние контекста [context.Context].
 // В случае коллизии дубликата короткого кода, транзакция откатывается, а метод возвращает
 // типизированную ошибку [BatchConflictError], содержащую индекс проблемного элемента.
 func (pr *PostgresRepository) CreateBatch(ctx context.Context, shortenedURLs []model.ShortenedURL) error {
@@ -197,7 +193,6 @@ func (pr *PostgresRepository) CreateBatch(ctx context.Context, shortenedURLs []m
 
 // Create сохраняет новую сокращенную ссылку в базу данных.
 //
-// Метод предварительно проверяет состояние контекста [context.Context].
 // Логика обработки конфликтов уникальности:
 //  1. В случае совпадения генерируемого ShortCode с существующим в БД, метод
 //     перехватывает ошибку нарушения уникальности констраинта и возвращает [ErrConflictShortCode].
