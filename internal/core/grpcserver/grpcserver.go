@@ -3,9 +3,11 @@ package grpcserver
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"time"
 
 	shortenv1 "github.com/Sayfargo/yax-url-shortener/api/shorten/v1"
@@ -45,6 +47,10 @@ func New(l *slog.Logger, addr string, tlsConfig *tls.Config, secretKey string, s
 }
 
 func (s *GRPCServer) Run(ctx context.Context) error {
+	if strings.TrimSpace(s.addr) == "" {
+		return errors.New("grpc server address is empty")
+	}
+
 	lis, err := net.Listen("tcp", s.addr)
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", s.addr, err)
