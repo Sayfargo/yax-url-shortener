@@ -2,15 +2,25 @@ package url
 
 import (
 	"context"
-	"testing"
 
 	"github.com/Sayfargo/yax-url-shortener/internal/model"
 	"github.com/google/uuid"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
-func TestGetStats(t *testing.T) {
+func (s *PostgresRepoSuite) cleanDB() {
+	s.T().Helper()
+
+	_, err := s.pool.Exec(context.Background(), `TRUNCATE shortened_urls RESTART IDENTITY`)
+	s.Require().NoError(err)
+}
+
+func (s *PostgresRepoSuite) newRepo() *PostgresRepository {
+	s.T().Helper()
+
+	return NewPgRepo(s.pool)
+}
+
+func (s *PostgresRepoSuite) TestGetStats() {
 	user1 := uuid.New()
 	user2 := uuid.New()
 
@@ -55,28 +65,28 @@ func TestGetStats(t *testing.T) {
 					VALUES ($1, $2, $3, $4, $5)`
 
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cleanDB(t)
+		s.Run(tt.name, func() {
+			s.cleanDB()
 			ctx := context.Background()
-			repo := newRepo(t)
+			repo := s.newRepo()
 
 			for _, r := range tt.rows {
-				_, err := testPool.Exec(ctx, queryCreate, uuid.New(), r.code, "https://example.com", r.userID, r.isDeleted)
-				require.NoError(t, err)
+				_, err := s.pool.Exec(ctx, queryCreate, uuid.New(), r.code, "https://example.com"+r.code, r.userID, r.isDeleted)
+				s.Require().NoError(err)
 			}
 
 			stats, err := repo.GetStats(ctx)
-			require.NoError(t, err)
-			require.Equal(t, tt.expected, stats)
+			s.Require().NoError(err)
+			s.Require().Equal(tt.expected, stats)
 		})
 	}
 }
 
-func TestSoftDeleteURLs_DoesNotDeleteOtherUsersURLs(t *testing.T) {
-	cleanDB(t)
+func (s *PostgresRepoSuite) TestSoftDeleteURLs_DoesNotDeleteOtherUsersURLs() {
+	s.cleanDB()
 
 	ctx := context.Background()
-	repo := newRepo(t)
+	repo := s.newRepo()
 
 	userID := uuid.New()
 	otherUserID := uuid.New()
@@ -105,7 +115,7 @@ func TestSoftDeleteURLs_DoesNotDeleteOtherUsersURLs(t *testing.T) {
 	`
 
 	for _, u := range urls {
-		_, err := testPool.Exec(
+		_, err := s.pool.Exec(
 			ctx,
 			queryCreate,
 			u.UUID,
@@ -114,7 +124,7 @@ func TestSoftDeleteURLs_DoesNotDeleteOtherUsersURLs(t *testing.T) {
 			u.UserID,
 			u.IsDeleted,
 		)
-		require.NoError(t, err)
+		s.Require().NoError(err)
 	}
 
 	err := repo.SoftDeleteURLs(
@@ -123,7 +133,7 @@ func TestSoftDeleteURLs_DoesNotDeleteOtherUsersURLs(t *testing.T) {
 		"MyURL123",
 		"Other123",
 	)
-	require.NoError(t, err)
+	s.Require().NoError(err)
 
 	queryCheck := `
 		SELECT short_code, is_deleted
@@ -131,7 +141,7 @@ func TestSoftDeleteURLs_DoesNotDeleteOtherUsersURLs(t *testing.T) {
 		WHERE short_code = ANY($1)
 	`
 
-	rows, err := testPool.Query(
+	rows, err := s.pool.Query(
 		ctx,
 		queryCheck,
 		[]string{
@@ -139,7 +149,7 @@ func TestSoftDeleteURLs_DoesNotDeleteOtherUsersURLs(t *testing.T) {
 			"Other123",
 		},
 	)
-	require.NoError(t, err)
+	s.Require().NoError(err)
 
 	defer rows.Close()
 
@@ -152,15 +162,14 @@ func TestSoftDeleteURLs_DoesNotDeleteOtherUsersURLs(t *testing.T) {
 		)
 
 		err := rows.Scan(&shortCode, &isDeleted)
-		require.NoError(t, err)
+		s.Require().NoError(err)
 
 		deletedStatus[shortCode] = isDeleted
 	}
 
-	require.NoError(t, rows.Err())
+	s.Require().NoError(rows.Err())
 
-	assert.Equal(
-		t,
+	s.Assert().Equal(
 		map[string]bool{
 			"MyURL123": true,
 			"Other123": false,
@@ -169,15 +178,15 @@ func TestSoftDeleteURLs_DoesNotDeleteOtherUsersURLs(t *testing.T) {
 	)
 }
 
-func TestSoftDeleteURLs_Success(t *testing.T) {
-	cleanDB(t)
+func (s *PostgresRepoSuite) TestSoftDeleteURLs_Success() {
+	s.cleanDB()
 	ctx := context.Background()
-	repo := newRepo(t)
+	repo := s.newRepo()
 
 	userUUID, err := uuid.NewUUID()
-	require.NoError(t, err)
+	s.Require().NoError(err)
 
-	ShortenedURLs := []model.ShortenedURL{
+	shortenedURLs := []model.ShortenedURL{
 		{
 			UUID:        uuid.New(),
 			ShortCode:   "FaE9R129",
@@ -198,8 +207,8 @@ func TestSoftDeleteURLs_Success(t *testing.T) {
 						(uuid, short_code, original_url, user_id, is_deleted)
 					VALUES ($1, $2, $3, $4, $5)`
 
-	for _, u := range ShortenedURLs {
-		_, err = testPool.Exec(
+	for _, u := range shortenedURLs {
+		_, err = s.pool.Exec(
 			ctx,
 			queryCreate,
 			u.UUID,
@@ -208,48 +217,48 @@ func TestSoftDeleteURLs_Success(t *testing.T) {
 			u.UserID,
 			u.IsDeleted,
 		)
-		require.NoError(t, err)
+		s.Require().NoError(err)
 	}
 
 	shortCodesToDelete := []string{"FaE9R129", "RbE9z121"}
 
 	err = repo.SoftDeleteURLs(ctx, userUUID, shortCodesToDelete...)
-	require.NoError(t, err)
+	s.Require().NoError(err)
 
 	queryCheck := `SELECT is_deleted FROM shortened_urls WHERE user_id = $1 AND short_code = ANY($2)`
 
-	rows, err := testPool.Query(ctx, queryCheck, userUUID, shortCodesToDelete)
-	require.NoError(t, err)
+	rows, err := s.pool.Query(ctx, queryCheck, userUUID, shortCodesToDelete)
+	s.Require().NoError(err)
 
 	defer rows.Close()
 
 	for rows.Next() {
 		var isDeleted bool
 		err = rows.Scan(&isDeleted)
-		require.NoError(t, err)
-		assert.True(t, isDeleted)
+		s.Require().NoError(err)
+		s.Assert().True(isDeleted)
 	}
 
 	err = rows.Err()
-	require.NoError(t, err)
+	s.Require().NoError(err)
 }
 
-func TestGetURLs_NoRows(t *testing.T) {
-	cleanDB(t)
+func (s *PostgresRepoSuite) TestGetURLs_NoRows() {
+	s.cleanDB()
 	ctx := context.Background()
-	repo := newRepo(t)
+	repo := s.newRepo()
 
 	existsUserID, err := uuid.NewUUID()
-	require.NoError(t, err)
+	s.Require().NoError(err)
 
 	notExistsUserID, err := uuid.NewUUID()
-	require.NoError(t, err)
+	s.Require().NoError(err)
 
 	queryCreate := `INSERT INTO shortened_urls 
 						(uuid, short_code, original_url, user_id)
 					VALUES ($1, $2, $3, $4)`
 
-	_, err = testPool.Exec(
+	_, err = s.pool.Exec(
 		ctx,
 		queryCreate,
 		uuid.New(),
@@ -257,25 +266,25 @@ func TestGetURLs_NoRows(t *testing.T) {
 		"original-url",
 		existsUserID,
 	)
-	require.NoError(t, err)
+	s.Require().NoError(err)
 
 	result, err := repo.GetURLs(ctx, notExistsUserID)
-	require.ErrorIs(t, err, ErrNoRows)
-	require.Empty(t, result)
+	s.Require().ErrorIs(err, ErrNoRows)
+	s.Require().Empty(result)
 }
 
-func TestGetURLs_Success(t *testing.T) {
-	cleanDB(t)
+func (s *PostgresRepoSuite) TestGetURLs_Success() {
+	s.cleanDB()
 	ctx := context.Background()
-	repo := newRepo(t)
+	repo := s.newRepo()
 
 	urlUUID, err := uuid.NewUUID()
-	require.NoError(t, err)
+	s.Require().NoError(err)
 
 	userUUID, err := uuid.NewUUID()
-	require.NoError(t, err)
+	s.Require().NoError(err)
 
-	ShortenedURL := []model.ShortenedURL{
+	shortenedURL := []model.ShortenedURL{
 		{
 			UUID:        urlUUID,
 			ShortCode:   "short-code",
@@ -288,28 +297,28 @@ func TestGetURLs_Success(t *testing.T) {
 						(uuid, short_code, original_url, user_id)
 					VALUES ($1, $2, $3, $4)`
 
-	_, err = testPool.Exec(
+	_, err = s.pool.Exec(
 		ctx,
 		queryCreate,
-		ShortenedURL[0].UUID,
-		ShortenedURL[0].ShortCode,
-		ShortenedURL[0].OriginalURL,
-		ShortenedURL[0].UserID,
+		shortenedURL[0].UUID,
+		shortenedURL[0].ShortCode,
+		shortenedURL[0].OriginalURL,
+		shortenedURL[0].UserID,
 	)
-	require.NoError(t, err)
+	s.Require().NoError(err)
 
 	result, err := repo.GetURLs(ctx, userUUID)
-	require.NoError(t, err)
+	s.Require().NoError(err)
 
-	require.ElementsMatch(t, ShortenedURL, result)
+	s.Require().ElementsMatch(shortenedURL, result)
 }
 
-func TestCreateBatch_Success(t *testing.T) {
-	cleanDB(t)
+func (s *PostgresRepoSuite) TestCreateBatch_Success() {
+	s.cleanDB()
 	ctx := context.Background()
-	repo := newRepo(t)
+	repo := s.newRepo()
 
-	ShortenedURLs := []model.ShortenedURL{
+	shortenedURLs := []model.ShortenedURL{
 		{
 			UUID:        uuid.New(),
 			ShortCode:   "FaE9R129",
@@ -327,48 +336,48 @@ func TestCreateBatch_Success(t *testing.T) {
 		},
 	}
 
-	err := repo.CreateBatch(ctx, ShortenedURLs)
-	require.NoError(t, err)
+	err := repo.CreateBatch(ctx, shortenedURLs)
+	s.Require().NoError(err)
 
-	gotURLs := make([]model.ShortenedURL, 0, len(ShortenedURLs))
+	gotURLs := make([]model.ShortenedURL, 0, len(shortenedURLs))
 
 	query := `SELECT uuid, short_code, original_url FROM shortened_urls`
 
-	rows, err := testPool.Query(ctx, query)
-	require.NoError(t, err)
+	rows, err := s.pool.Query(ctx, query)
+	s.Require().NoError(err)
 
 	defer rows.Close()
 
 	for rows.Next() {
-		var url model.ShortenedURL
+		var u model.ShortenedURL
 
-		err = rows.Scan(&url.UUID, &url.ShortCode, &url.OriginalURL)
-		require.NoError(t, err)
+		err = rows.Scan(&u.UUID, &u.ShortCode, &u.OriginalURL)
+		s.Require().NoError(err)
 
-		gotURLs = append(gotURLs, url)
+		gotURLs = append(gotURLs, u)
 	}
 
 	err = rows.Err()
-	require.NoError(t, err)
+	s.Require().NoError(err)
 
-	require.Len(t, gotURLs, len(ShortenedURLs))
-	require.ElementsMatch(t, ShortenedURLs, gotURLs)
+	s.Require().Len(gotURLs, len(shortenedURLs))
+	s.Require().ElementsMatch(shortenedURLs, gotURLs)
 }
 
-func TestCreateBatch_Rollback(t *testing.T) {
-	cleanDB(t)
+func (s *PostgresRepoSuite) TestCreateBatch_Rollback() {
+	s.cleanDB()
 	ctx := context.Background()
-	repo := newRepo(t)
+	repo := s.newRepo()
 
 	conflictedShortCode := "FaE9R129"
 	existsURL := "https://youtube.com"
 
 	query := `INSERT INTO shortened_urls (uuid, short_code, original_url) VALUES ($1, $2, $3)`
 
-	_, err := testPool.Exec(ctx, query, uuid.New(), conflictedShortCode, existsURL)
-	require.NoError(t, err)
+	_, err := s.pool.Exec(ctx, query, uuid.New(), conflictedShortCode, existsURL)
+	s.Require().NoError(err)
 
-	ShortenedURLs := []model.ShortenedURL{
+	shortenedURLs := []model.ShortenedURL{
 		{
 			UUID:        uuid.New(),
 			ShortCode:   "Ppr22Zp1",
@@ -386,42 +395,41 @@ func TestCreateBatch_Rollback(t *testing.T) {
 		},
 	}
 
-	err = repo.CreateBatch(ctx, ShortenedURLs)
-	require.Error(t, err)
+	err = repo.CreateBatch(ctx, shortenedURLs)
+	s.Require().Error(err)
 
 	queryCheck := `SELECT COUNT(*) FROM shortened_urls`
 
 	var count int
 
-	err = testPool.QueryRow(ctx, queryCheck).Scan(&count)
-	require.NoError(t, err)
+	err = s.pool.QueryRow(ctx, queryCheck).Scan(&count)
+	s.Require().NoError(err)
 
-	require.Equal(t, 1, count)
+	s.Require().Equal(1, count)
 
 	queryCheckRow := `SELECT original_url FROM shortened_urls WHERE short_code = $1`
 
-	var url string
+	var rawURL string
 
-	err = testPool.QueryRow(ctx, queryCheckRow, "FaE9R129").Scan(&url)
-	require.NoError(t, err)
-	require.Equal(t, existsURL, url)
-
+	err = s.pool.QueryRow(ctx, queryCheckRow, "FaE9R129").Scan(&rawURL)
+	s.Require().NoError(err)
+	s.Require().Equal(existsURL, rawURL)
 }
 
-func TestCreateBatch_ConflictShortCodeInDB(t *testing.T) {
-	cleanDB(t)
+func (s *PostgresRepoSuite) TestCreateBatch_ConflictShortCodeInDB() {
+	s.cleanDB()
 	ctx := context.Background()
-	repo := newRepo(t)
+	repo := s.newRepo()
 
 	conflictedShortCode := "FaE9R129"
 	conflictedIdx := 0
 
 	query := `INSERT INTO shortened_urls (uuid, short_code, original_url) VALUES ($1, $2, $3)`
 
-	_, err := testPool.Exec(ctx, query, uuid.New(), conflictedShortCode, "https://youtube.com")
-	require.NoError(t, err)
+	_, err := s.pool.Exec(ctx, query, uuid.New(), conflictedShortCode, "https://youtube.com")
+	s.Require().NoError(err)
 
-	ShortenedURLs := []model.ShortenedURL{
+	shortenedURLs := []model.ShortenedURL{
 		{
 			UUID:        uuid.New(),
 			ShortCode:   conflictedShortCode,
@@ -439,22 +447,22 @@ func TestCreateBatch_ConflictShortCodeInDB(t *testing.T) {
 		},
 	}
 
-	err = repo.CreateBatch(ctx, ShortenedURLs)
+	err = repo.CreateBatch(ctx, shortenedURLs)
 	var batchErr *BatchConflictError
-	require.ErrorAs(t, err, &batchErr)
-	require.ErrorIs(t, batchErr.Err, ErrConflictShortCode)
-	require.Equal(t, conflictedIdx, batchErr.Index)
+	s.Require().ErrorAs(err, &batchErr)
+	s.Require().ErrorIs(batchErr.Err, ErrConflictShortCode)
+	s.Require().Equal(conflictedIdx, batchErr.Index)
 }
 
-func TestCreateBatch_ConflictShortCodeInBatch(t *testing.T) {
-	cleanDB(t)
+func (s *PostgresRepoSuite) TestCreateBatch_ConflictShortCodeInBatch() {
+	s.cleanDB()
 	ctx := context.Background()
-	repo := newRepo(t)
+	repo := s.newRepo()
 
 	conflictedShortCode := "FaE9R129"
 	conflictedIdx := 1
 
-	ShortenedURLs := []model.ShortenedURL{
+	shortenedURLs := []model.ShortenedURL{
 		{
 			UUID:        uuid.New(),
 			ShortCode:   conflictedShortCode,
@@ -472,30 +480,29 @@ func TestCreateBatch_ConflictShortCodeInBatch(t *testing.T) {
 		},
 	}
 
-	err := repo.CreateBatch(ctx, ShortenedURLs)
+	err := repo.CreateBatch(ctx, shortenedURLs)
 	var batchErr *BatchConflictError
-	require.ErrorAs(t, err, &batchErr)
-	require.ErrorIs(t, batchErr.Err, ErrConflictShortCode)
-	require.Equal(t, conflictedIdx, batchErr.Index)
+	s.Require().ErrorAs(err, &batchErr)
+	s.Require().ErrorIs(batchErr.Err, ErrConflictShortCode)
+	s.Require().Equal(conflictedIdx, batchErr.Index)
 
 	queryCheck := `SELECT COUNT(*) FROM shortened_urls`
 
 	var count int
 
-	err = testPool.QueryRow(ctx, queryCheck).Scan(&count)
-	require.NoError(t, err)
-	require.Zero(t, count)
-
+	err = s.pool.QueryRow(ctx, queryCheck).Scan(&count)
+	s.Require().NoError(err)
+	s.Require().Zero(count)
 }
 
-func TestCreateBatch_ContextCanceled(t *testing.T) {
-	cleanDB(t)
+func (s *PostgresRepoSuite) TestCreateBatch_ContextCanceled() {
+	s.cleanDB()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	repo := newRepo(t)
+	repo := s.newRepo()
 
-	ShortenedURLs := []model.ShortenedURL{
+	shortenedURLs := []model.ShortenedURL{
 		{
 			UUID:        uuid.New(),
 			ShortCode:   "Ppr22Zp1",
@@ -513,19 +520,19 @@ func TestCreateBatch_ContextCanceled(t *testing.T) {
 		},
 	}
 
-	err := repo.CreateBatch(ctx, ShortenedURLs)
-	require.ErrorIs(t, err, context.Canceled)
+	err := repo.CreateBatch(ctx, shortenedURLs)
+	s.Require().ErrorIs(err, context.Canceled)
 }
 
-func TestGet_Success(t *testing.T) {
-	cleanDB(t)
+func (s *PostgresRepoSuite) TestGet_Success() {
+	s.cleanDB()
 	ctx := context.Background()
-	repo := newRepo(t)
+	repo := s.newRepo()
 
 	expectedShortCode := "FaE9R129"
 	expectedURL := "https://google.com"
 
-	_, err := testPool.Exec(
+	_, err := s.pool.Exec(
 		ctx,
 		`INSERT INTO shortened_urls (uuid, short_code, original_url)
 		VALUES ($1, $2, $3)`,
@@ -533,52 +540,52 @@ func TestGet_Success(t *testing.T) {
 		expectedShortCode,
 		expectedURL,
 	)
-	require.NoError(t, err)
+	s.Require().NoError(err)
 
-	url, err := repo.Get(ctx, expectedShortCode)
-	require.NoError(t, err)
+	gotURL, err := repo.Get(ctx, expectedShortCode)
+	s.Require().NoError(err)
 
-	require.Equal(t, expectedURL, url)
+	s.Require().Equal(expectedURL, gotURL)
 }
 
-func TestGet_NotFound(t *testing.T) {
-	cleanDB(t)
+func (s *PostgresRepoSuite) TestGet_NotFound() {
+	s.cleanDB()
 	ctx := context.Background()
-	repo := newRepo(t)
+	repo := s.newRepo()
 
-	url, err := repo.Get(ctx, "not exists")
-	require.ErrorIs(t, err, ErrNotExists)
-	require.Empty(t, url)
+	gotURL, err := repo.Get(ctx, "not exists")
+	s.Require().ErrorIs(err, ErrNotExists)
+	s.Require().Empty(gotURL)
 }
 
-func TestGet_ContextCanceled(t *testing.T) {
-	cleanDB(t)
+func (s *PostgresRepoSuite) TestGet_ContextCanceled() {
+	s.cleanDB()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	repo := newRepo(t)
+	repo := s.newRepo()
 
 	_, err := repo.Get(ctx, "anything")
-	require.ErrorIs(t, err, context.Canceled)
+	s.Require().ErrorIs(err, context.Canceled)
 }
 
-func TestCreate_Success(t *testing.T) {
-	cleanDB(t)
+func (s *PostgresRepoSuite) TestCreate_Success() {
+	s.cleanDB()
 	ctx := context.Background()
-	repo := newRepo(t)
+	repo := s.newRepo()
 
 	expectedUUID := uuid.New()
 	expectedShortCode := "HaE9R121"
 	expectedURL := "https://github.com"
 
-	ShortenedURL := model.ShortenedURL{
+	shortenedURL := model.ShortenedURL{
 		UUID:        expectedUUID,
 		ShortCode:   expectedShortCode,
 		OriginalURL: expectedURL,
 	}
 
-	err := repo.Create(ctx, ShortenedURL)
-	require.NoError(t, err)
+	err := repo.Create(ctx, shortenedURL)
+	s.Require().NoError(err)
 
 	query := `SELECT uuid, short_code, original_url FROM shortened_urls WHERE short_code = $1`
 
@@ -588,92 +595,78 @@ func TestCreate_Success(t *testing.T) {
 		gotURL       string
 	)
 
-	err = testPool.QueryRow(ctx, query, expectedShortCode).Scan(&gotUUID, &gotShortCode, &gotURL)
-	require.NoError(t, err)
+	err = s.pool.QueryRow(ctx, query, expectedShortCode).Scan(&gotUUID, &gotShortCode, &gotURL)
+	s.Require().NoError(err)
 
-	assert.Equal(t, expectedUUID, gotUUID)
-	assert.Equal(t, expectedShortCode, gotShortCode)
-	assert.Equal(t, expectedURL, gotURL)
+	s.Assert().Equal(expectedUUID, gotUUID)
+	s.Assert().Equal(expectedShortCode, gotShortCode)
+	s.Assert().Equal(expectedURL, gotURL)
 }
 
-func TestCreate_DuplicateOriginalURL(t *testing.T) {
-	cleanDB(t)
+func (s *PostgresRepoSuite) TestCreate_DuplicateOriginalURL() {
+	s.cleanDB()
 	ctx := context.Background()
-	repo := newRepo(t)
+	repo := s.newRepo()
 
-	UUID := uuid.New()
-	ShortCode := "HaE9R121"
-	URL := "https://github.com"
+	id := uuid.New()
+	shortCode := "HaE9R121"
+	rawURL := "https://github.com"
 
-	ShortenedURL := model.ShortenedURL{
-		UUID:        UUID,
-		ShortCode:   ShortCode,
-		OriginalURL: URL,
+	shortenedURL := model.ShortenedURL{
+		UUID:        id,
+		ShortCode:   shortCode,
+		OriginalURL: rawURL,
 	}
 
-	err := repo.Create(ctx, ShortenedURL)
-	require.NoError(t, err)
+	err := repo.Create(ctx, shortenedURL)
+	s.Require().NoError(err)
 
-	err = repo.Create(ctx, ShortenedURL)
+	err = repo.Create(ctx, shortenedURL)
 
-	var conflictorigURL *OriginalURLConflictError
-	require.ErrorAs(t, err, &conflictorigURL)
-	require.Equal(t, ShortCode, conflictorigURL.ShortCode)
+	var conflictOrigURL *OriginalURLConflictError
+	s.Require().ErrorAs(err, &conflictOrigURL)
+	s.Require().Equal(shortCode, conflictOrigURL.ShortCode)
 }
 
-func TestCreate_ConflictShortCode(t *testing.T) {
-	cleanDB(t)
+func (s *PostgresRepoSuite) TestCreate_ConflictShortCode() {
+	s.cleanDB()
 	ctx := context.Background()
-	repo := newRepo(t)
+	repo := s.newRepo()
 
 	conflictedShortCode := "HaE9R121"
 
-	ShortenedURL := model.ShortenedURL{
+	shortenedURL := model.ShortenedURL{
 		UUID:        uuid.New(),
 		ShortCode:   conflictedShortCode,
 		OriginalURL: "https://github.com",
 	}
 
-	err := repo.Create(ctx, ShortenedURL)
-	require.NoError(t, err)
+	err := repo.Create(ctx, shortenedURL)
+	s.Require().NoError(err)
 
-	ShortenedURL1 := model.ShortenedURL{
+	shortenedURL1 := model.ShortenedURL{
 		UUID:        uuid.New(),
 		ShortCode:   conflictedShortCode,
 		OriginalURL: "https://google.com",
 	}
 
-	err = repo.Create(ctx, ShortenedURL1)
-	require.ErrorIs(t, err, ErrConflictShortCode)
+	err = repo.Create(ctx, shortenedURL1)
+	s.Require().ErrorIs(err, ErrConflictShortCode)
 }
 
-func TestCreate_ContextCanceled(t *testing.T) {
-	cleanDB(t)
+func (s *PostgresRepoSuite) TestCreate_ContextCanceled() {
+	s.cleanDB()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	repo := newRepo(t)
+	repo := s.newRepo()
 
-	ShortenedURL := model.ShortenedURL{
+	shortenedURL := model.ShortenedURL{
 		UUID:        uuid.New(),
 		ShortCode:   "HaE9R121",
 		OriginalURL: "https://google.com",
 	}
 
-	err := repo.Create(ctx, ShortenedURL)
-	require.ErrorIs(t, err, context.Canceled)
-
-}
-
-func cleanDB(t *testing.T) {
-	t.Helper()
-
-	_, err := testPool.Exec(context.Background(), `TRUNCATE shortened_urls RESTART IDENTITY`)
-	require.NoError(t, err)
-}
-
-func newRepo(t *testing.T) *PostgresRepository {
-	t.Helper()
-
-	return NewPgRepo(testPool)
+	err := repo.Create(ctx, shortenedURL)
+	s.Require().ErrorIs(err, context.Canceled)
 }

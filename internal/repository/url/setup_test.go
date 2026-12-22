@@ -3,20 +3,24 @@ package url
 import (
 	"context"
 	"database/sql"
-	"log"
-	"os"
 	"testing"
 
 	"github.com/Sayfargo/yax-url-shortener/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"github.com/stretchr/testify/suite"
 	pg "github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
-var testPool *pgxpool.Pool
+type PostgresRepoSuite struct {
+	suite.Suite
+	container *pg.PostgresContainer
+	pool      *pgxpool.Pool
+	repo      *PostgresRepository
+}
 
-func TestMain(m *testing.M) {
+func (s *PostgresRepoSuite) SetupSuite() {
 	ctx := context.Background()
 
 	pgContainer, err := pg.Run(
@@ -27,53 +31,41 @@ func TestMain(m *testing.M) {
 		pg.WithPassword("postgres"),
 		pg.BasicWaitStrategies(),
 	)
-	if err != nil {
-		log.Fatalf("container run: %v", err)
-	}
+	s.Require().NoError(err, "container run")
+	s.container = pgContainer
 
 	connStr, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		log.Fatalf("pg container connection string: %v", err)
-	}
+	s.Require().NoError(err, "pg container connection string")
 
 	pool, err := pgxpool.New(ctx, connStr)
-	if err != nil {
-		log.Fatalf("pgxpool new: %v", err)
-	}
+	s.Require().NoError(err, "pgxpool new")
+	s.pool = pool
 
-	if err := pool.Ping(ctx); err != nil {
-		log.Fatalf("pool ping: %v", err)
-	}
+	s.Require().NoError(pool.Ping(ctx), "pool ping")
 
 	db, err := sql.Open("pgx", connStr)
-	if err != nil {
-		log.Fatalf("sql open: %v", err)
-	}
+	s.Require().NoError(err, "sql open")
+	defer db.Close()
 
 	goose.SetBaseFS(migrations.EmbedMigrations)
+	s.Require().NoError(goose.SetDialect("postgres"), "goose set dialect")
+	s.Require().NoError(goose.Up(db, "."), "goose up")
 
-	if err := goose.SetDialect("postgres"); err != nil {
-		log.Fatalf("goose set dialect: %v", err)
+	s.repo = NewPgRepo(pool)
+}
+
+func (s *PostgresRepoSuite) TearDownSuite() {
+	if s.pool != nil {
+		s.pool.Close()
 	}
-
-	if err := goose.Up(db, "."); err != nil {
-		pool.Close()
-		log.Fatalf("goose up: %v", err)
+	if s.container != nil {
+		s.Require().NoError(s.container.Terminate(context.Background()), "terminate container")
 	}
+}
 
-	testPool = pool
-
-	code := m.Run()
-
-	pool.Close()
-
-	if err := db.Close(); err != nil {
-		log.Fatalf("close db: %v", err)
+func TestPostgresRepoSuite(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping postgres integration tests in short mode")
 	}
-
-	if err := pgContainer.Terminate(ctx); err != nil {
-		log.Fatalf("terminate container: %v", err)
-	}
-
-	os.Exit(code)
+	suite.Run(t, new(PostgresRepoSuite))
 }
