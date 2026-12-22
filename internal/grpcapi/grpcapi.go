@@ -7,7 +7,6 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/emptypb"
 
 	shortenv1 "github.com/Sayfargo/yax-url-shortener/api/shorten/v1"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/transport/ctxkeys"
@@ -98,7 +97,7 @@ func (s *ServerAPI) ExpandURL(ctx context.Context, req *shortenv1.URLExpandReque
 }
 
 // ListUserURLs возвращает все сохранённые ссылки текущего пользователя.
-func (s *ServerAPI) ListUserURLs(ctx context.Context, _ *emptypb.Empty) (*shortenv1.UserURLsResponse, error) {
+func (s *ServerAPI) ListUserURLs(ctx context.Context, req *shortenv1.UserURLsRequest) (*shortenv1.UserURLsResponse, error) {
 	uid, ok := ctx.Value(ctxkeys.UserIDKey).(string)
 	if !ok || uid == "" {
 		s.l.Warn("ListUserURLs: user id missing in context")

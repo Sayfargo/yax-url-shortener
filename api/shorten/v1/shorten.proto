@@ -1,7 +1,5 @@
 edition = "2023";
 
-import "google/protobuf/empty.proto";
-
 option go_package = "github.com/Sayfargo/yax-url-shortener/api/shorten/v1;shortenv1";
 
 package shorten;
@@ -9,7 +7,7 @@ package shorten;
 service ShortenerService {
   rpc ShortenURL (URLShortenRequest) returns (URLShortenResponse);
   rpc ExpandURL (URLExpandRequest) returns (URLExpandResponse);
-  rpc ListUserURLs (google.protobuf.Empty) returns (UserURLsResponse);
+  rpc ListUserURLs (UserURLsRequest) returns (UserURLsResponse);
 }
 
 message URLShortenRequest {
@@ -32,6 +30,8 @@ message URLExpandResponse {
 message UserURLsResponse {
   repeated URLData url = 1;
 }
+
+message UserURLsRequest {}
 
 message URLData {
   string short_url = 1;
