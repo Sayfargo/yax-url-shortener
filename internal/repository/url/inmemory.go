@@ -100,15 +100,14 @@ func (r *CacheRepository) GetStats(ctx context.Context) (model.Stats, error) {
 		uniqueUsers = map[uuid.UUID]struct{}{}
 	)
 	for _, val := range r.c.Snapshot() {
-		if rec, ok := val.(model.ShortenedURL); ok {
-			if !rec.IsDeleted {
-				urlCount++
-			}
-			_, ok := uniqueUsers[rec.UserID]
-			if !ok {
-				uniqueUsers[rec.UserID] = struct{}{}
-			}
+		rec, ok := val.(model.ShortenedURL)
+		if !ok {
+			return model.Stats{}, ErrUnexpectedType
 		}
+		if !rec.IsDeleted {
+			urlCount++
+		}
+		uniqueUsers[rec.UserID] = struct{}{}
 	}
 	return model.Stats{UserCount: len(uniqueUsers), URLCount: urlCount}, nil
 }
