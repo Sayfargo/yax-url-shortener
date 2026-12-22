@@ -1,13 +1,13 @@
 package certs
 
 import (
-	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"net"
@@ -16,42 +16,36 @@ import (
 	"time"
 )
 
+// LoaadOrGenerateCert загружает сертификат и ключ из файлов, если они существуют.
+// Иначе генерирует самоподписанный сертификат и сохраняет его в указанные файлы в корнеовой директории проекта.
 func LoadOrGenerateCert(certFile, keyFile string) (tls.Certificate, error) {
 	certPath := certFile
 	if certPath == "" {
-		certPath = filepath.Join("cert", "cert.pem")
+		certPath = filepath.Join("certs", "cert.pem")
 	}
 
 	keyPath := keyFile
 	if keyPath == "" {
-		keyPath = filepath.Join("cert", "key.pem")
+		keyPath = filepath.Join("certs", "key.pem")
 	}
 
-	if _, errCert := os.Stat(certPath); errCert == nil {
-		if _, errKey := os.Stat(keyPath); errKey == nil {
-			// log.Info("loading TLS certificate from disk",
-			// 	slog.String("cert", certPath),
-			// 	slog.String("key", keyPath),
-			// )
-			return tls.LoadX509KeyPair(certPath, keyPath)
+	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return GenerateSelfSignedCert(certPath, keyPath)
 		}
+		return tls.Certificate{}, fmt.Errorf("load x509 key pair: %w", err)
 	}
 
-	// wd, _ := os.Getwd()
-	// s.log.Info("certificate files not found on disk, generating self-signed in memory",
-	// 	slog.String("working_dir", wd),
-	// 	slog.String("expected_cert", certPath),
-	// )
-
-	return GenerateSelfSignedCert()
+	return cert, nil
 }
 
-func GenerateSelfSignedCert() (tls.Certificate, error) {
+// GenerateSelfSignedCert генерирует самоподписанный сертификат и сохраняет его в указанные файлы.
+func GenerateSelfSignedCert(certPath, keyPath string) (tls.Certificate, error) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return tls.Certificate{}, fmt.Errorf("generate key: %w", err)
 	}
-	// self signed cert
 	keyUsage := x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign
 
 	notBefore := time.Now().Add(-time.Minute)
@@ -84,20 +78,32 @@ func GenerateSelfSignedCert() (tls.Certificate, error) {
 		return tls.Certificate{}, fmt.Errorf("create certificate: %w", err)
 	}
 
-	var certPEM bytes.Buffer
-	if err := pem.Encode(&certPEM, &pem.Block{Type: "CERTIFICATE", Bytes: derBytes}); err != nil {
-		return tls.Certificate{}, fmt.Errorf("pem encode cert: %w", err)
-	}
-
 	privBytes, err := x509.MarshalPKCS8PrivateKey(priv)
 	if err != nil {
 		return tls.Certificate{}, fmt.Errorf("marshal private key: %w", err)
 	}
 
-	var keyPEM bytes.Buffer
-	if err := pem.Encode(&keyPEM, &pem.Block{Type: "PRIVATE KEY", Bytes: privBytes}); err != nil {
-		return tls.Certificate{}, err
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: derBytes})
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: privBytes})
+
+	if err := os.MkdirAll(filepath.Dir(certPath), 0o755); err != nil {
+		return tls.Certificate{}, fmt.Errorf("create cert dir: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(keyPath), 0o755); err != nil {
+		return tls.Certificate{}, fmt.Errorf("create key dir: %w", err)
 	}
 
-	return tls.X509KeyPair(certPEM.Bytes(), keyPEM.Bytes())
+	if err := os.WriteFile(certPath, certPEM, 0o644); err != nil {
+		return tls.Certificate{}, fmt.Errorf("write cert file: %w", err)
+	}
+	if err := os.WriteFile(keyPath, keyPEM, 0o600); err != nil {
+		return tls.Certificate{}, fmt.Errorf("write key file: %w", err)
+	}
+
+	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		return tls.Certificate{}, fmt.Errorf("parse x509 key pair: %w", err)
+	}
+
+	return cert, nil
 }
