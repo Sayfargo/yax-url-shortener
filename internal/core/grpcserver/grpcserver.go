@@ -9,6 +9,7 @@ import (
 	"time"
 
 	shortenv1 "github.com/Sayfargo/yax-url-shortener/api/shorten/v1"
+	"github.com/Sayfargo/yax-url-shortener/internal/core/auth"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/transport/grpc/interceptor"
 	"github.com/Sayfargo/yax-url-shortener/internal/grpcapi"
 	"google.golang.org/grpc"
@@ -28,7 +29,11 @@ func New(l *slog.Logger, addr string, tlsConfig *tls.Config, secretKey string, s
 		opts = append(opts, grpc.Creds(credentials.NewTLS(tlsConfig)))
 	}
 
-	opts = append(opts, grpc.UnaryInterceptor(interceptor.AuthInterceptor(secretKey, shortenv1.ShortenerService_ExpandURL_FullMethodName)))
+	opts = append(opts, grpc.UnaryInterceptor(
+		interceptor.AuthInterceptor(auth.NewTokenManager(secretKey),
+			shortenv1.ShortenerService_ExpandURL_FullMethodName),
+	),
+	)
 
 	srv := grpc.NewServer(opts...)
 	shortenv1.RegisterShortenerServiceServer(srv, serverAPI)

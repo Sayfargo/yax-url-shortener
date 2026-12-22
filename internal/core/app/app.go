@@ -17,6 +17,7 @@ import (
 	"github.com/Sayfargo/yax-url-shortener/certs"
 	"github.com/Sayfargo/yax-url-shortener/internal/audit"
 	"github.com/Sayfargo/yax-url-shortener/internal/config"
+	"github.com/Sayfargo/yax-url-shortener/internal/core/auth"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/cache"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/db/postgres"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/filestorage"
@@ -70,29 +71,26 @@ const (
 func New(cfg *config.Config, log *slog.Logger) (*App, error) {
 
 	app := &App{}
-
-	// secret key
+	// СМОТРИМ SECRET KEY ЕСЛИ ЕСТЬ
 	secretKey := os.Getenv("CK_KEY")
 
 	if secretKey == "" {
 		secretKey = defaultSecretKey
 	}
-
-	// root router
+	// СОЗДАНИЕ MAIN ROUTER
 	rootRouter := chi.NewRouter()
 	rootRouter.Use(middleware.Logging(log))
 	rootRouter.Use(middleware.GzipCompress())
 
-	// pprof
 	rootRouter.Mount("/debug", chimiddleware.Profiler())
-
+	// ОБЪЯВЛЕНИЕ НЕОБХОДИМЫХ ПЕРЕМЕННЫХ
 	var (
 		db          *pgxpool.Pool
 		fileStorage *filestorage.FileStorage
 		activeRepo  service.URLRepository
 		err         error
 	)
-
+	// ВЫБОР ХРАНИЛИЩА
 	switch cfg.StorageType() {
 	case config.StorageTypeDB:
 		db, err = postgres.New(*cfg.DB, log)
@@ -136,7 +134,7 @@ func New(cfg *config.Config, log *slog.Logger) (*App, error) {
 		activeRepo = url.NewInMemoryRepo(cacheStorage)
 	}
 
-	// Audit service initialization
+	// ИНИЦИАЛИЗАЦИЯ AUDIT SERVICE
 	publisher := audit.NewPublisher()
 
 	if cfg.Audit.File != "" {
@@ -156,7 +154,7 @@ func New(cfg *config.Config, log *slog.Logger) (*App, error) {
 
 	auditService := audit.NewAuditService(publisher, log, 1024, 16, 15*time.Second)
 
-	// id generator
+	// ИНИЦИАЛИЗАЦИЯ ГЕНЕРАТОРА УНИКАЛЬНЫХ КОДОВ ДЛЯ КОРОТКИХ ССЫЛОК
 
 	generator, err := generator.New(alphabet, size)
 	if err != nil {
@@ -164,13 +162,15 @@ func New(cfg *config.Config, log *slog.Logger) (*App, error) {
 		return nil, fmt.Errorf("id generator init: %w", err)
 	}
 
+	// ИНИЦИАЛИЗАЦИЯ СЕРВИСА СО ВСЕМИ НЕОБХОДИМЫМИ ПАРАМЕТРАМИ/ПРИВАТНЫМИ ПУТЯМИ
 	svc := service.New(activeRepo, generator, cfg.Server.BaseURL, log)
 	h := handler.New(svc, log, db, auditService)
 	h.RegisterPublicAPI(rootRouter)
 	rootRouter.Group(func(r chi.Router) {
-		r.Use(middleware.Auth(string(secretKey)))
+		r.Use(middleware.Auth(auth.NewTokenManager(secretKey)))
 		h.RegisterPrivateAPI(r)
 	})
+	// Если SubnetAuth падает, нужно закрыть ранее инициализированные ресурсы
 	m, err := middleware.SubnetAuth(cfg.Server.TrustedSubnet, log)
 	if err != nil {
 		log.Error("subnet auth", "err", err)
@@ -181,6 +181,7 @@ func New(cfg *config.Config, log *slog.Logger) (*App, error) {
 		h.RegisterTrustedSubnetAPI(r)
 	})
 
+	// Генерация TLS конфига. Если вернулся с ошибкой, необходимо закрытие ранее инициализированных ресурсов
 	var tlsCfg *tls.Config
 	if cfg.Server.EnableHTTPS {
 		cert, err := certs.LoadOrGenerateCert(cfg.Server.CertFile, cfg.Server.KeyFile)
@@ -192,7 +193,7 @@ func New(cfg *config.Config, log *slog.Logger) (*App, error) {
 			MinVersion:   tls.VersionTLS12,
 		}
 	}
-
+	// Сборка
 	serverAPI := grpcapi.NewServer(svc, log, auditService)
 	httpServer := httpserver.New(rootRouter, cfg.Server, log, tlsCfg)
 	gRPCServer := grpcserver.New(log, cfg.Server.GRPCServerAddress, tlsCfg, secretKey, serverAPI)

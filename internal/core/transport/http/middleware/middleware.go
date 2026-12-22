@@ -15,8 +15,6 @@ import (
 	"github.com/Sayfargo/yax-url-shortener/internal/core/transport/ctxkeys"
 	httprequest "github.com/Sayfargo/yax-url-shortener/internal/core/transport/http/request"
 	httpreponse "github.com/Sayfargo/yax-url-shortener/internal/core/transport/http/response"
-	mycrypto "github.com/Sayfargo/yax-url-shortener/pkg/crypto"
-	"github.com/google/uuid"
 )
 
 // Middleware определяет сигнатуру функции для обертывания стандартных HTTP-обработчиков [http.Handler].
@@ -28,6 +26,12 @@ type Logger interface {
 	Info(msg string, args ...any)
 	Warn(msg string, args ...any)
 	Error(msg string, args ...any)
+}
+
+// TokenManager определяет контракт для выпуска и проверки пользовательских токенов аутентификации.
+type TokenManager interface {
+	ParseToken(token string) (string, error)
+	IssueToken() (userID string, token string, err error)
 }
 
 const (
@@ -71,14 +75,16 @@ func SubnetAuth(trustedSubnet string, l Logger) (Middleware, error) {
 // Auth возвращает middleware для аутентификации пользователей на основе зашифрованной куки сессии ("uid").
 //
 // Алгоритм работы:
-//  1. Проверяется наличие куки "uid". Если она есть, значение расшифровывается с помощью [mycrypto.DecryptAESGCM].
-//     При ошибке расшифровки возвращается статус 401 Unauthorized.
-//  2. Если кука отсутствует, генерируется новый уникальный идентификатор пользователя [uuid.NewUUID] (UUID v1).
-//     Идентификатор шифруется через [mycrypto.EncryptAESGCM] и выставляется клиенту в куку "uid"
+//  1. Проверяется наличие куки "uid". Если она есть, токен расшифровывается и валидируется
+//     через [TokenManager.ParseToken]. При ошибке возвращается статус 401 Unauthorized.
+//  2. Если кука отсутствует ([http.ErrNoCookie]), выпускается новый идентификатор и зашифрованный токен
+//     с помощью [TokenManager.IssueToken]. Токен выставляется клиенту в куку "uid"
 //     со сроком действия 730 часов (примерно 1 месяц), флагами HttpOnly и SameSite=Lax.
-//  3. Успешно полученный или сгенерированный строковый ID пользователя помещается в контекст запроса
+//     При ошибке выпуска возвращается статус 500 Internal Server Error.
+//  3. При иной ошибке чтения куки возвращается статус 400 Bad Request.
+//  4. Успешно полученный или сгенерированный строковый ID пользователя помещается в контекст запроса
 //     по ключу [ctxkeys.UserIDKey].
-func Auth(secretKey string) Middleware {
+func Auth(tokens TokenManager) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 
@@ -88,36 +94,16 @@ func Auth(secretKey string) Middleware {
 
 			switch {
 			case err == nil:
-				userIDStr, err = mycrypto.DecryptAESGCM(cookie.Value, secretKey)
+				userIDStr, err = tokens.ParseToken(cookie.Value)
 				if err != nil {
-					http.Error(
-						w,
-						http.StatusText(http.StatusUnauthorized),
-						http.StatusUnauthorized,
-					)
+					http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 					return
 				}
 			case errors.Is(err, http.ErrNoCookie):
-
-				userID, err := uuid.NewUUID()
+				var encryptedVal string
+				userIDStr, encryptedVal, err = tokens.IssueToken()
 				if err != nil {
-					http.Error(
-						w,
-						http.StatusText(http.StatusInternalServerError),
-						http.StatusInternalServerError,
-					)
-					return
-				}
-
-				userIDStr = userID.String()
-
-				encryptedVal, err := mycrypto.EncryptAESGCM(userIDStr, secretKey)
-				if err != nil {
-					http.Error(
-						w,
-						http.StatusText(http.StatusInternalServerError),
-						http.StatusInternalServerError,
-					)
+					http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 					return
 				}
 
@@ -131,11 +117,7 @@ func Auth(secretKey string) Middleware {
 				})
 
 			default:
-				http.Error(
-					w,
-					http.StatusText(http.StatusBadRequest),
-					http.StatusBadRequest,
-				)
+				http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 				return
 			}
 

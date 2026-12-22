@@ -3,19 +3,17 @@ package middleware
 import (
 	"bytes"
 	"compress/gzip"
-	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/Sayfargo/yax-url-shortener/pkg/crypto"
+	"github.com/Sayfargo/yax-url-shortener/internal/core/transport/ctxkeys"
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -56,6 +54,25 @@ func (m *MockLogger) Error(msg string, args ...any) {
 			m.Attrs[attr.Key] = attr.Value.Any()
 		}
 	}
+}
+
+type stubTokenManager struct {
+	parseFn func(token string) (string, error)
+	issueFn func() (string, string, error)
+}
+
+func (s *stubTokenManager) ParseToken(token string) (string, error) {
+	if s.parseFn != nil {
+		return s.parseFn(token)
+	}
+	return "", errors.New("unexpected ParseToken call")
+}
+
+func (s *stubTokenManager) IssueToken() (string, string, error) {
+	if s.issueFn != nil {
+		return s.issueFn()
+	}
+	return "", "", errors.New("unexpected IssueToken call")
 }
 
 func TestSubnetAuthMiddleware_RequestWithCorrectHeader(t *testing.T) {
@@ -114,126 +131,105 @@ func TestSubnetAuthMiddleware_RequestWithUntrustedIP(t *testing.T) {
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
 }
-func TestAuthMiddleware_RequestWithNoUserIDInCookie(t *testing.T) {
-	router := chi.NewRouter()
-
-	secretKey := make([]byte, 16)
-
-	_, err := io.ReadFull(rand.Reader, secretKey)
-	require.NoError(t, err)
-
-	router.Use(Auth(string(secretKey)))
-
-	router.Get("/api/user/urls", func(w http.ResponseWriter, r *http.Request) {
-		// must not execute
-		w.WriteHeader(http.StatusOK)
-	})
-
-	server := httptest.NewServer(router)
-	defer server.Close()
-
-	req, err := http.NewRequest(http.MethodGet, server.URL+"/api/user/urls", nil)
-	require.NoError(t, err)
-
-	cookie := &http.Cookie{
-		Name:  "uid",
-		Value: "bad bad bad",
+func TestAuth(t *testing.T) {
+	tests := []struct {
+		name           string
+		cookie         *http.Cookie
+		tokens         *stubTokenManager
+		wantStatus     int
+		wantNextCalled bool
+		wantUserID     string
+		wantCookieVal  string
+	}{
+		{
+			name:   "valid cookie sets userID in context",
+			cookie: &http.Cookie{Name: "uid", Value: "valid-token"},
+			tokens: &stubTokenManager{
+				parseFn: func(token string) (string, error) {
+					require.Equal(t, "valid-token", token)
+					return "user-123", nil
+				},
+			},
+			wantStatus:     http.StatusOK,
+			wantNextCalled: true,
+			wantUserID:     "user-123",
+		},
+		{
+			name:   "invalid cookie returns 401",
+			cookie: &http.Cookie{Name: "uid", Value: "bad-token"},
+			tokens: &stubTokenManager{
+				parseFn: func(token string) (string, error) {
+					return "", errors.New("decrypt failed")
+				},
+			},
+			wantStatus:     http.StatusUnauthorized,
+			wantNextCalled: false,
+		},
+		{
+			name:   "no cookie issues new token and sets uid cookie",
+			cookie: nil,
+			tokens: &stubTokenManager{
+				issueFn: func() (string, string, error) {
+					return "new-user-456", "encrypted-new-token", nil
+				},
+			},
+			wantStatus:     http.StatusOK,
+			wantNextCalled: true,
+			wantUserID:     "new-user-456",
+			wantCookieVal:  "encrypted-new-token",
+		},
+		{
+			name:   "issue token error returns 500",
+			cookie: nil,
+			tokens: &stubTokenManager{
+				issueFn: func() (string, string, error) {
+					return "", "", errors.New("crypto failure")
+				},
+			},
+			wantStatus:     http.StatusInternalServerError,
+			wantNextCalled: false,
+		},
 	}
 
-	req.AddCookie(cookie)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			nextCalled := false
+			nextHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				nextCalled = true
+				gotUserID, _ := r.Context().Value(ctxkeys.UserIDKey).(string)
+				assert.Equal(t, tt.wantUserID, gotUserID)
+				w.WriteHeader(http.StatusOK)
+			})
 
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
+			handler := Auth(tt.tokens)(nextHandler)
 
-	defer resp.Body.Close()
+			req := httptest.NewRequest(http.MethodGet, "/api/user/urls", nil)
+			if tt.cookie != nil {
+				req.AddCookie(tt.cookie)
+			}
+			rec := httptest.NewRecorder()
 
-	require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
-}
+			handler.ServeHTTP(rec, req)
 
-func TestAuthMiddleware_RequestWithoutCookie(t *testing.T) {
-	router := chi.NewRouter()
+			require.Equal(t, tt.wantStatus, rec.Code)
+			require.Equal(t, tt.wantNextCalled, nextCalled)
 
-	secretKey := make([]byte, 16)
-
-	bodyJSON := `{"url":"https://google.com"}`
-
-	_, err := io.ReadFull(rand.Reader, secretKey)
-	require.NoError(t, err)
-
-	router.Use(Auth(string(secretKey)))
-
-	router.Post("/api/shorten", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusCreated)
-	})
-
-	server := httptest.NewServer(router)
-	defer server.Close()
-
-	req, err := http.NewRequest(http.MethodPost, server.URL+"/api/shorten", strings.NewReader(bodyJSON))
-	require.NoError(t, err)
-
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-
-	defer resp.Body.Close()
-
-	var cookie *http.Cookie
-	for _, c := range resp.Cookies() {
-		if c.Name == "uid" {
-			cookie = c
-			break
-		}
+			if tt.wantCookieVal != "" {
+				var uidCookie *http.Cookie
+				for _, c := range rec.Result().Cookies() {
+					if c.Name == "uid" {
+						uidCookie = c
+						break
+					}
+				}
+				require.NotNil(t, uidCookie, "expected uid cookie to be set")
+				assert.Equal(t, tt.wantCookieVal, uidCookie.Value)
+				assert.Equal(t, "/", uidCookie.Path)
+				assert.True(t, uidCookie.HttpOnly)
+				assert.Equal(t, http.SameSiteLaxMode, uidCookie.SameSite)
+			}
+		})
 	}
-	require.NoError(t, err)
-
-	require.NotEmpty(t, cookie.Value)
-	require.True(t, cookie.HttpOnly)
-	require.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
-
-	require.Equal(t, http.StatusCreated, resp.StatusCode)
-
-}
-
-func TestAuthMiddleware_RequestWithCookie(t *testing.T) {
-	router := chi.NewRouter()
-
-	secretKey := make([]byte, 16)
-
-	_, err := io.ReadFull(rand.Reader, secretKey)
-	require.NoError(t, err)
-
-	router.Use(Auth(string(secretKey)))
-
-	router.Get("/api/user/urls", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-
-	server := httptest.NewServer(router)
-	defer server.Close()
-
-	req, err := http.NewRequest(http.MethodGet, server.URL+"/api/user/urls", nil)
-	require.NoError(t, err)
-
-	uid, err := uuid.NewUUID()
-	require.NoError(t, err)
-
-	value, err := crypto.EncryptAESGCM(uid.String(), string(secretKey))
-	require.NoError(t, err)
-
-	cookie := &http.Cookie{
-		Name:  "uid",
-		Value: value,
-	}
-
-	req.AddCookie(cookie)
-
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-
-	defer resp.Body.Close()
-
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-
 }
 
 func TestLoggingMiddleware(t *testing.T) {
