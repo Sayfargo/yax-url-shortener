@@ -1,3 +1,5 @@
+// Package grpcapi реализует gRPC-обработчики сервиса сокращения ссылок [shortenv1.ShortenerServiceServer],
+// преобразуя входящие protobuf-запросы в вызовы бизнес-логики и маппя ошибки домена в статусы gRPC.
 package grpcapi
 
 import (
@@ -63,6 +65,11 @@ func (s *ServerAPI) ShortenURL(ctx context.Context, req *shortenv1.URLShortenReq
 
 	shortURL, err := s.svc.CreateShortURL(ctx, rawURL, uid)
 	if err != nil {
+		if errors.Is(err, service.ErrOriginalURLConflict) {
+			return shortenv1.URLShortenResponse_builder{
+				Result: &shortURL,
+			}.Build(), nil
+		}
 		return nil, s.mapServiceError("ShortenURL", err, slog.String("uid", uid), slog.String("url", rawURL))
 	}
 
@@ -106,6 +113,11 @@ func (s *ServerAPI) ListUserURLs(ctx context.Context, req *shortenv1.UserURLsReq
 
 	urls, err := s.svc.GetUserURLs(ctx, uid)
 	if err != nil {
+		if errors.Is(err, service.ErrURLsNotFound) {
+			return shortenv1.UserURLsResponse_builder{
+				Url: []*shortenv1.URLData{},
+			}.Build(), nil
+		}
 		return nil, s.mapServiceError("ListUserURLs", err, slog.String("uid", uid))
 	}
 
@@ -131,20 +143,11 @@ func (s *ServerAPI) mapServiceError(method string, err error, attrs ...any) erro
 	logAttrs := append([]any{slog.String("method", method), slog.Any("err", err)}, attrs...)
 
 	switch {
-	case errors.Is(err, service.ErrURLsNotFound):
-		s.l.Warn("service not found error", logAttrs...)
-		return status.Error(codes.NotFound, err.Error())
 	case errors.Is(err, service.ErrIncorrectURL):
-		s.l.Warn("service invalid url error", logAttrs...)
 		return status.Error(codes.InvalidArgument, err.Error())
-	case errors.Is(err, service.ErrOriginalURLConflict):
-		s.l.Warn("service conflict error", logAttrs...)
-		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.Is(err, service.ErrURLIsDeleted):
-		s.l.Warn("service deleted url error", logAttrs...)
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, service.ErrURLDoesNotExists):
-		s.l.Warn("service not found error", logAttrs...)
 		return status.Error(codes.NotFound, err.Error())
 	default:
 		s.l.Error("unexpected service error", logAttrs...)
