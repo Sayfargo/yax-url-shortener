@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	pb "github.com/Sayfargo/yax-url-shortener/api/shorten/v1"
-	shortenv1 "github.com/Sayfargo/yax-url-shortener/api/shorten/v1"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/transport/ctxkeys"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -58,7 +57,7 @@ func (s *testShortenerServer) ShortenURL(ctx context.Context, req *pb.URLShorten
 }
 
 func TestAuthInterceptor_Bufconn(t *testing.T) {
-	const publicMethod = shortenv1.ShortenerService_ExpandURL_FullMethodName
+	const publicMethod = pb.ShortenerService_ExpandURL_FullMethodName
 
 	tests := []struct {
 		name            string
