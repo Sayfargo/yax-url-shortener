@@ -39,15 +39,17 @@ import (
 // App инкапсулирует в себе все ключевые компоненты запущенного приложения:
 // HTTP-сервер, пулы соединений и слой бизнес-логики.
 type App struct {
-	// Server управляет жизненным циклом HTTP-сервера.
-	server     *httpserver.HTTPServer
+	// server управляет жизненным циклом HTTP-сервера.
+	server *httpserver.HTTPServer
+	// gRPCServer управляет жизненным циклом gRPC-сервера.
 	gRPCServer *grpcserver.GRPCServer
-	// DB хранит пул соединений с PostgreSQL. Может быть nil, если выбран другой тип хранилища.
+	// db хранит пул соединений с PostgreSQL. Может быть nil, если выбран другой тип хранилища.
 	db *pgxpool.Pool
-	// Storage управляет дескриптором файла для сохранения кэша на диск. Может быть nil.
+	// storage управляет дескриптором файла для сохранения кэша на диск. Может быть nil.
 	storage *filestorage.FileStorage
-	// Service представляет собой слой ключевой бизнес-логики по сокращению URL.
-	svc          *service.URLShortenerService
+	// svc представляет собой слой ключевой бизнес-логики по сокращению URL.
+	svc *service.URLShortenerService
+	// auditFileSub пишет события аудита в файл. Может быть nil.
 	auditFileSub *audit.FileSubscriber
 	auditSvc     *audit.AuditService
 }
@@ -56,181 +58,237 @@ const (
 	defaultSecretKey = "0123456789abcdef0123456789abcdef"
 	alphabet         = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 	size             = 8
+
+	auditBufferSize = 1024
+	auditWorkers    = 16
+	auditTimeout    = 15 * time.Second
+	shutdownTimeout = 5 * time.Second
 )
 
 // New создает, связывает зависимости и инициализирует новый экземпляр [App].
 //
-// Функция выполняет следующие шаги:
-// 1. Инициализирует middleware шифрования (куки/авторизация), считывая ключ из CK_KEY.
-// 2. Настраивает глобальный роутер [chi.Mux], добавляя логирование, сжатие и эндпоинты pprof (/debug).
-// 3. Динамически определяет и поднимает нужный тип репозитория (DB, File, In-Memory) на основе [config.Config].
-// 4. Настраивает подписки для модуля аудита (в файл и/или по HTTP).
-// 5. Инициализирует генератор идентификаторов, сервисы и хэндлеры API.
-//
-// Возвращает инициализированный экземпляр [App] или ошибку, если инициализация любого из компонентов сорвалась.
-func New(cfg *config.Config, log *slog.Logger) (*App, error) {
-
+// Если любой из шагов завершается ошибкой, все уже открытые ресурсы закрываются.
+func New(cfg *config.Config, log *slog.Logger) (_ *App, err error) {
 	app := &App{}
-	// СМОТРИМ SECRET KEY ЕСЛИ ЕСТЬ
-	secretKey := os.Getenv("CK_KEY")
 
-	if secretKey == "" {
-		secretKey = defaultSecretKey
+	// Единая точка очистки: срабатывает при любом возврате с ошибкой.
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, app.close())
+		}
+	}()
+
+	repo, err := app.initStorage(cfg, log)
+	if err != nil {
+		return nil, err
 	}
-	// СОЗДАНИЕ MAIN ROUTER
-	rootRouter := chi.NewRouter()
-	rootRouter.Use(middleware.Logging(log))
-	rootRouter.Use(middleware.GzipCompress())
 
-	rootRouter.Mount("/debug", chimiddleware.Profiler())
-	// ОБЪЯВЛЕНИЕ НЕОБХОДИМЫХ ПЕРЕМЕННЫХ
-	var (
-		db          *pgxpool.Pool
-		fileStorage *filestorage.FileStorage
-		activeRepo  service.URLRepository
-		err         error
-	)
-	// ВЫБОР ХРАНИЛИЩА
-	switch cfg.StorageType() {
+	if err := app.initAudit(cfg, log); err != nil {
+		return nil, err
+	}
+
+	if err := app.initService(cfg, log, repo); err != nil {
+		return nil, err
+	}
+
+	if err := app.initServers(cfg, log); err != nil {
+		return nil, err
+	}
+
+	return app, nil
+}
+
+// initStorage поднимает репозиторий нужного типа (DB, File, In-Memory).
+// Открытые ресурсы сразу сохраняются в App, чтобы close мог их освободить.
+func (a *App) initStorage(cfg *config.Config, log *slog.Logger) (service.URLRepository, error) {
+	switch storageType := cfg.StorageType(); storageType {
 	case config.StorageTypeDB:
-		db, err = postgres.New(*cfg.DB, log)
+		db, err := postgres.New(*cfg.DB, log)
 		if err != nil {
 			log.Error("failed to create db connection pool", "err", err)
 			return nil, fmt.Errorf("database initialize: %w", err)
 		}
-		activeRepo = url.NewPgRepo(db)
+		a.db = db
+
+		return url.NewPgRepo(db), nil
 
 	case config.StorageTypeFile:
-		fileStorage, err = filestorage.Init(cfg.FileStorage)
+		fileStorage, err := filestorage.Init(cfg.FileStorage)
 		if err != nil {
 			log.Error("failed to initialize file storage", "err", err)
 			return nil, fmt.Errorf("file storage init: %w", err)
 		}
+		a.storage = fileStorage
 
 		log.Info(
 			"initialized file storage with cache repository",
 			"file_storage_path", cfg.FileStorage.FilePath,
 		)
 
-		cacheStorage := cache.Init()
-		cr := url.NewInMemoryRepo(cacheStorage)
-
-		fcr, err := url.NewFileInMemoryRepository(cr, fileStorage)
+		repo, err := url.NewFileInMemoryRepository(url.NewInMemoryRepo(cache.Init()), fileStorage)
 		if err != nil {
 			log.Error("failed to initialize file cache repository", "err", err)
-			_ = fileStorage.Close()
 			return nil, fmt.Errorf("restore cache: %w", err)
 		}
 
-		activeRepo = fcr
+		return repo, nil
 
 	case config.StorageTypeMemory:
+		log.Info("initialized only cache repository")
 
-		log.Info(
-			"initialized only cache repository",
-		)
+		return url.NewInMemoryRepo(cache.Init()), nil
 
-		cacheStorage := cache.Init()
-		activeRepo = url.NewInMemoryRepo(cacheStorage)
+	default:
+		return nil, fmt.Errorf("unknown storage type: %v", storageType)
 	}
+}
 
-	// ИНИЦИАЛИЗАЦИЯ AUDIT SERVICE
+// initAudit настраивает подписчиков аудита (в файл и/или по HTTP) и сам сервис аудита.
+func (a *App) initAudit(cfg *config.Config, log *slog.Logger) error {
 	publisher := audit.NewPublisher()
 
 	if cfg.Audit.File != "" {
 		fileSub, err := audit.NewFileSubscriber(cfg.Audit.File)
 		if err != nil {
 			log.Error("failed to initialize file subscriber for audit", "err", err)
-			return nil, fmt.Errorf("audit file subscriber init: %w", err)
+			return fmt.Errorf("audit file subscriber init: %w", err)
 		}
+		a.auditFileSub = fileSub
 		publisher.Subscribe(fileSub)
-		app.auditFileSub = fileSub
 	}
 
 	if cfg.Audit.URL != "" {
-		httpSub := audit.NewHTTPSubscriber(cfg.Audit.URL)
-		publisher.Subscribe(httpSub)
+		publisher.Subscribe(audit.NewHTTPSubscriber(cfg.Audit.URL))
 	}
 
-	auditService := audit.NewAuditService(publisher, log, 1024, 16, 15*time.Second)
+	a.auditSvc = audit.NewAuditService(publisher, log, auditBufferSize, auditWorkers, auditTimeout)
 
-	// ИНИЦИАЛИЗАЦИЯ ГЕНЕРАТОРА УНИКАЛЬНЫХ КОДОВ ДЛЯ КОРОТКИХ ССЫЛОК
+	return nil
+}
 
-	generator, err := generator.New(alphabet, size)
+// initService создает генератор коротких кодов и сервис бизнес-логики.
+func (a *App) initService(cfg *config.Config, log *slog.Logger, repo service.URLRepository) error {
+	gen, err := generator.New(alphabet, size)
 	if err != nil {
 		log.Error("failed to initialize generator", "err", err)
-		return nil, fmt.Errorf("id generator init: %w", err)
+		return fmt.Errorf("id generator init: %w", err)
 	}
 
-	// ИНИЦИАЛИЗАЦИЯ СЕРВИСА СО ВСЕМИ НЕОБХОДИМЫМИ ПАРАМЕТРАМИ/ПРИВАТНЫМИ ПУТЯМИ
-	svc := service.New(activeRepo, generator, cfg.Common.BaseURL, log)
-	h := handler.New(svc, log, db, auditService)
-	h.RegisterPublicAPI(rootRouter)
-	rootRouter.Group(func(r chi.Router) {
-		r.Use(middleware.Auth(auth.NewTokenManager(secretKey)))
+	a.svc = service.New(repo, gen, cfg.Common.BaseURL, log)
+
+	return nil
+}
+
+// initServers собирает роутер, TLS-конфиг, HTTP- и gRPC-серверы.
+func (a *App) initServers(cfg *config.Config, log *slog.Logger) error {
+	key := secretKey(log)
+
+	router, err := a.newRouter(cfg, log, key)
+	if err != nil {
+		return err
+	}
+
+	tlsCfg, err := newTLSConfig(cfg)
+	if err != nil {
+		log.Error("failed to initialize tls", "err", err)
+		return err
+	}
+
+	grpcAPI := grpcapi.NewServer(a.svc, log, a.auditSvc)
+
+	a.server = httpserver.New(router, cfg.HTTPServer, log, tlsCfg)
+	a.gRPCServer = grpcserver.New(log, cfg.GRPCServer.Addr, tlsCfg, key, grpcAPI)
+
+	return nil
+}
+
+// newRouter настраивает middleware и регистрирует все группы эндпоинтов.
+func (a *App) newRouter(cfg *config.Config, log *slog.Logger, key string) (*chi.Mux, error) {
+	router := chi.NewRouter()
+	router.Use(middleware.Logging(log))
+	router.Use(middleware.GzipCompress())
+	router.Mount("/debug", chimiddleware.Profiler())
+
+	h := handler.New(a.svc, log, a.db, a.auditSvc)
+	h.RegisterPublicAPI(router)
+
+	router.Group(func(r chi.Router) {
+		r.Use(middleware.Auth(auth.NewTokenManager(key)))
 		h.RegisterPrivateAPI(r)
 	})
-	// Если SubnetAuth падает, нужно закрыть ранее инициализированные ресурсы
-	m, err := middleware.SubnetAuth(cfg.Common.BaseURL, log)
+
+	subnetAuth, err := middleware.SubnetAuth(cfg.Common.TrustedSubnet, log)
 	if err != nil {
 		log.Error("subnet auth", "err", err)
 		return nil, fmt.Errorf("init subnet auth middleware: %w", err)
 	}
-	rootRouter.Group(func(r chi.Router) {
-		r.Use(m)
+	router.Group(func(r chi.Router) {
+		r.Use(subnetAuth)
 		h.RegisterTrustedSubnetAPI(r)
 	})
 
-	// Генерация TLS конфига. Если вернулся с ошибкой, необходимо закрытие ранее инициализированных ресурсов
-	var tlsCfg *tls.Config
-	if cfg.Common.EnableHTTPS {
-		cert, err := certs.LoadOrGenerateCert(cfg.Common.CertFile, cfg.Common.KeyFile)
-		if err != nil {
-			return nil, fmt.Errorf("load or generate cert: %w", err)
-		}
-		tlsCfg = &tls.Config{
-			Certificates: []tls.Certificate{cert},
-			MinVersion:   tls.VersionTLS12,
-		}
-	}
-	// Сборка
-	serverAPI := grpcapi.NewServer(svc, log, auditService)
-	httpServer := httpserver.New(rootRouter, cfg.HTTPServer, log, tlsCfg)
-	gRPCServer := grpcserver.New(log, cfg.GRPCServer.Addr, tlsCfg, secretKey, serverAPI)
-
-	app.server = httpServer
-	app.gRPCServer = gRPCServer
-	app.db = db
-	app.storage = fileStorage
-	app.svc = svc
-	app.auditSvc = auditService
-
-	return app, nil
-
+	return router, nil
 }
 
-// Run запускает асинхронные воркеры очистки и разворачивает основной HTTP-сервер.
-// Метод блокирует текущую горутину до тех пор, пока контекст [context.Context] не будет отменен.
+// secretKey читает ключ из CK_KEY. Если он не задан, используется ключ по умолчанию.
+func secretKey(log *slog.Logger) string {
+	if key := os.Getenv("CK_KEY"); key != "" {
+		return key
+	}
+
+	log.Warn("CK_KEY is not set, using insecure default secret key")
+
+	return defaultSecretKey
+}
+
+// newTLSConfig возвращает nil без ошибки, если HTTPS выключен.
+func newTLSConfig(cfg *config.Config) (*tls.Config, error) {
+	if !cfg.Common.EnableHTTPS {
+		return nil, nil
+	}
+
+	cert, err := certs.LoadOrGenerateCert(cfg.Common.CertFile, cfg.Common.KeyFile)
+	if err != nil {
+		return nil, fmt.Errorf("load or generate cert: %w", err)
+	}
+
+	return &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		MinVersion:   tls.VersionTLS12,
+	}, nil
+}
+
+// close освобождает все открытые ресурсы. Безопасен для частично инициализированного App.
+func (a *App) close() error {
+	var errs error
+
+	if a.storage != nil {
+		if err := a.storage.Close(); err != nil {
+			errs = errors.Join(errs, fmt.Errorf("file storage close: %w", err))
+		}
+	}
+
+	if a.auditFileSub != nil {
+		if err := a.auditFileSub.Close(); err != nil {
+			errs = errors.Join(errs, fmt.Errorf("audit file sub close: %w", err))
+		}
+	}
+
+	if a.db != nil {
+		a.db.Close()
+	}
+
+	return errs
+}
+
+// Run запускает асинхронные воркеры и разворачивает HTTP- и gRPC-серверы.
+// Метод блокирует текущую горутину, пока не будет отменен контекст
+// или один из серверов не завершится с ошибкой.
 //
-// Перед завершением метод гарантирует безопасное закрытие всех активных ресурсов:
-// файлового хранилища (сброс кэша) и пула базы данных PostgreSQL через [errors.Join].
+// Перед завершением все активные ресурсы закрываются через close.
 func (a *App) Run(ctx context.Context) (errs error) {
 	defer func() {
-		if a.storage != nil {
-			if err := a.storage.Close(); err != nil {
-				errs = errors.Join(errs, fmt.Errorf("file storage close: %w", err))
-			}
-		}
-
-		if a.auditFileSub != nil {
-			if err := a.auditFileSub.Close(); err != nil {
-				errs = errors.Join(errs, fmt.Errorf("audit file sub close: %w", err))
-			}
-		}
-
-		if a.db != nil {
-			a.db.Close()
-		}
+		errs = errors.Join(errs, a.close())
 	}()
 
 	g, gctx := errgroup.WithContext(ctx)
@@ -245,7 +303,7 @@ func (a *App) Run(ctx context.Context) (errs error) {
 
 	a.svc.Wait()
 
-	graceCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	graceCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	a.auditSvc.Shutdown(graceCtx)
 
