@@ -262,8 +262,8 @@ func TestLoggingMiddleware(t *testing.T) {
 	assert.Equal(t, expectedBody, rec.Body.String())
 
 	assert.Equal(t, "HTTP Request done", mockLogger.Message)
-	assert.Equal(t, expectedURI, mockLogger.Attrs["URI"].(string))
-	assert.Equal(t, expectedMethod, mockLogger.Attrs["Method"].(string))
+	assert.Equal(t, expectedURI, mockLogger.Attrs["uri"].(string))
+	assert.Equal(t, expectedMethod, mockLogger.Attrs["method"].(string))
 	assert.Equal(t, int64(expectedStatus), mockLogger.Attrs["status"].(int64))
 	assert.Equal(t, expectedSize, mockLogger.Attrs["size"].(int64))
 
