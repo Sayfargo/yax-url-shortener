@@ -9,6 +9,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func clearConfigEnv(t *testing.T) {
+	t.Helper()
+	vars := []string{
+		"CONFIG",
+		"JSON_CONFIG",
+		"SERVER_ADDRESS",
+		"BASE_URL",
+		"ENABLE_HTTPS",
+		"TLS_CERT_FILE",
+		"TLS_KEY_FILE",
+		"TRUSTED_SUBNET",
+		"DATABASE_DSN",
+		"FILE_STORAGE_PATH",
+		"AUDIT_FILE",
+		"AUDIT_URL",
+	}
+	for _, v := range vars {
+		t.Setenv(v, "")
+	}
+}
+
 func TestConfig_StorageType(t *testing.T) {
 	tests := []struct {
 		name string
@@ -148,12 +169,7 @@ func createTempJSONConfig(t *testing.T, content string) string {
 }
 
 func TestConfigLoad_WithJSONOnly(t *testing.T) {
-	t.Setenv("CONFIG", "")
-	t.Setenv("SERVER_ADDRESS", "")
-	t.Setenv("BASE_URL", "")
-	t.Setenv("DATABASE_DSN", "")
-	t.Setenv("FILE_STORAGE_PATH", "")
-	t.Setenv("ENABLE_HTTPS", "")
+	clearConfigEnv(t)
 
 	jsonContent := `{
   "server": {
