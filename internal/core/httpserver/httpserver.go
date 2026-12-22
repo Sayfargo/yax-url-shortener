@@ -13,10 +13,9 @@ import (
 // HTTPServer инкапсулирует стандартный HTTP-сервер и логер для управления
 // его жизненным циклом.
 type HTTPServer struct {
-	sv          *http.Server
-	log         *slog.Logger
-	enableHTTPS bool
-	tlsConfig   *tls.Config
+	sv        *http.Server
+	log       *slog.Logger
+	tlsConfig *tls.Config
 }
 
 // New создает и инициализирует новый экземпляр [HTTPServer] с переданным
@@ -27,9 +26,8 @@ func New(handler http.Handler, cfg *Config, log *slog.Logger, tlsConfig *tls.Con
 			Addr:    cfg.Addr,
 			Handler: handler,
 		},
-		log:         log,
-		enableHTTPS: cfg.EnableHTTPS,
-		tlsConfig:   tlsConfig,
+		log:       log,
+		tlsConfig: tlsConfig,
 	}
 }
 

@@ -163,7 +163,7 @@ func New(cfg *config.Config, log *slog.Logger) (*App, error) {
 	}
 
 	// ИНИЦИАЛИЗАЦИЯ СЕРВИСА СО ВСЕМИ НЕОБХОДИМЫМИ ПАРАМЕТРАМИ/ПРИВАТНЫМИ ПУТЯМИ
-	svc := service.New(activeRepo, generator, cfg.Server.BaseURL, log)
+	svc := service.New(activeRepo, generator, cfg.Common.BaseURL, log)
 	h := handler.New(svc, log, db, auditService)
 	h.RegisterPublicAPI(rootRouter)
 	rootRouter.Group(func(r chi.Router) {
@@ -171,7 +171,7 @@ func New(cfg *config.Config, log *slog.Logger) (*App, error) {
 		h.RegisterPrivateAPI(r)
 	})
 	// Если SubnetAuth падает, нужно закрыть ранее инициализированные ресурсы
-	m, err := middleware.SubnetAuth(cfg.Server.TrustedSubnet, log)
+	m, err := middleware.SubnetAuth(cfg.Common.BaseURL, log)
 	if err != nil {
 		log.Error("subnet auth", "err", err)
 		return nil, fmt.Errorf("init subnet auth middleware: %w", err)
@@ -183,8 +183,8 @@ func New(cfg *config.Config, log *slog.Logger) (*App, error) {
 
 	// Генерация TLS конфига. Если вернулся с ошибкой, необходимо закрытие ранее инициализированных ресурсов
 	var tlsCfg *tls.Config
-	if cfg.Server.EnableHTTPS {
-		cert, err := certs.LoadOrGenerateCert(cfg.Server.CertFile, cfg.Server.KeyFile)
+	if cfg.Common.EnableHTTPS {
+		cert, err := certs.LoadOrGenerateCert(cfg.Common.CertFile, cfg.Common.KeyFile)
 		if err != nil {
 			return nil, fmt.Errorf("load or generate cert: %w", err)
 		}
@@ -195,8 +195,8 @@ func New(cfg *config.Config, log *slog.Logger) (*App, error) {
 	}
 	// Сборка
 	serverAPI := grpcapi.NewServer(svc, log, auditService)
-	httpServer := httpserver.New(rootRouter, cfg.Server, log, tlsCfg)
-	gRPCServer := grpcserver.New(log, cfg.Server.GRPCServerAddress, tlsCfg, secretKey, serverAPI)
+	httpServer := httpserver.New(rootRouter, cfg.HTTPServer, log, tlsCfg)
+	gRPCServer := grpcserver.New(log, cfg.GRPCServer.Addr, tlsCfg, secretKey, serverAPI)
 
 	app.server = httpServer
 	app.gRPCServer = gRPCServer

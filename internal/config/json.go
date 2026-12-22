@@ -8,7 +8,7 @@ import (
 )
 
 type fileConfig struct {
-	ServerAddress     *string `json:"server_address"`
+	HTTPServerAddress *string `json:"http_server_address"`
 	GRPCServerAddress *string `json:"grpc_server_address"`
 	BaseURL           *string `json:"base_url"`
 	FileStoragePath   *string `json:"file_storage_path"`
@@ -35,17 +35,17 @@ func loadFromJSON(path string, cfg *Config, fs *flag.FlagSet) error {
 		explicitFlags[f.Name] = true
 	})
 
-	if fcfg.ServerAddress != nil && !explicitFlags["a"] {
-		cfg.Server.Addr = *fcfg.ServerAddress
+	if fcfg.HTTPServerAddress != nil && !explicitFlags["a"] {
+		cfg.HTTPServer.Addr = *fcfg.HTTPServerAddress
 	}
 	if fcfg.GRPCServerAddress != nil && !explicitFlags["ga"] {
-		cfg.Server.GRPCServerAddress = *fcfg.GRPCServerAddress
+		cfg.GRPCServer.Addr = *fcfg.GRPCServerAddress
 	}
 	if fcfg.BaseURL != nil && !explicitFlags["b"] {
-		cfg.Server.BaseURL = *fcfg.BaseURL
+		cfg.Common.BaseURL = *fcfg.BaseURL
 	}
 	if fcfg.EnableHTTPS != nil && !explicitFlags["s"] {
-		cfg.Server.EnableHTTPS = *fcfg.EnableHTTPS
+		cfg.Common.EnableHTTPS = *fcfg.EnableHTTPS
 	}
 	if fcfg.FileStoragePath != nil && !explicitFlags["f"] {
 		cfg.FileStorage.FilePath = *fcfg.FileStoragePath
@@ -60,7 +60,7 @@ func loadFromJSON(path string, cfg *Config, fs *flag.FlagSet) error {
 		cfg.Audit.URL = *fcfg.AuditURL
 	}
 	if fcfg.TrustedSubnet != nil && !explicitFlags["t"] {
-		cfg.Server.TrustedSubnet = *fcfg.TrustedSubnet
+		cfg.Common.TrustedSubnet = *fcfg.TrustedSubnet
 	}
 
 	return nil

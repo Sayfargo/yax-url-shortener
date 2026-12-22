@@ -11,8 +11,10 @@ import (
 	"os"
 
 	"github.com/Sayfargo/yax-url-shortener/internal/audit"
+	"github.com/Sayfargo/yax-url-shortener/internal/core/common"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/db/postgres"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/filestorage"
+	"github.com/Sayfargo/yax-url-shortener/internal/core/grpcserver"
 	"github.com/Sayfargo/yax-url-shortener/internal/core/httpserver"
 )
 
@@ -31,8 +33,11 @@ const (
 // Config представляет глобальную конфигурацию всего приложения,
 // агрегирующую настройки отдельных независимых модулей.
 type Config struct {
+	Common *common.CommonServerConfig
 	// Server содержит параметры конфигурации HTTP-сервера.
-	Server *httpserver.Config
+	HTTPServer *httpserver.Config
+	// GRPCServer содержит параметры конфигурации gRPC-сервера
+	GRPCServer *grpcserver.Config
 	// DB содержит параметры подключения к PostgreSQL.
 	DB *postgres.Config
 	// FileStorage содержит настройки путей для файлового сохранения.
@@ -47,17 +52,24 @@ type parser interface {
 
 // Load выполняет сборку конфигурации всего приложения на основе переданных аргументов командной строки [args].
 //
-// Процесс инициализации параметров происходит в два этапа:
-// 1. Из [args] извлекаются и регистрируются флаги для всех подсистем.
-// 2. Поля структур дополняются или перетираются значениями из соответствующих переменных окружения.
+// Процесс инициализации параметров происходит в три этапа (в порядке возрастания приоритета):
+//  1. Регистрируются и разбираются флаги командной строки [args] для всех подсистем, включая путь к JSON-файлу (-c / -config).
+//  2. Если путь к JSON-конфигу задан (с учётом переопределения через переменную окружения JSON_CONFIG) и файл существует,
+//     из него загружаются значения для параметров, которые не были явно переданы через флаги.
+//  3. Поля структур дополняются или перезаписываются значениями из соответствующих переменных окружения.
 //
-// Таким образом, переменные окружения имеют более высокий приоритет, чем флаги.
-// Возвращает ошибку, если разбор флагов или переменных окружения завершился со сбоем.
+// Итоговый приоритет источников (от высшего к низшему):
+// переменные окружения -> флаги командной строки -> JSON-конфигурация -> значения по умолчанию.
+//
+// Возвращает ошибку, если разбор флагов, чтение/разбор JSON-файла (кроме случая его отсутствия)
+// или разбор переменных окружения завершились со сбоем.
 func Load(args []string) (*Config, error) {
 
 	fs := flag.NewFlagSet("config", flag.ContinueOnError)
 
+	commonConfig := common.RegisterFlags(fs)
 	serverConfig := httpserver.RegisterFlags(fs)
+	grpcServerConfig := grpcserver.RegisterFlags(fs)
 	dbConfig := postgres.RegisterFlags(fs)
 	fileStorageConfig := filestorage.RegisterFlags(fs)
 	auditConfig := audit.RegisterFlags(fs)
@@ -75,7 +87,9 @@ func Load(args []string) (*Config, error) {
 	}
 
 	config := &Config{
-		Server:      serverConfig,
+		Common:      commonConfig,
+		HTTPServer:  serverConfig,
+		GRPCServer:  grpcServerConfig,
 		DB:          dbConfig,
 		FileStorage: fileStorageConfig,
 		Audit:       auditConfig,
@@ -94,8 +108,15 @@ func Load(args []string) (*Config, error) {
 		}
 	}
 
-	for _, config := range []parser{serverConfig, dbConfig, fileStorageConfig, auditConfig} {
-		if err := config.ParseEnv(); err != nil {
+	for _, p := range []parser{
+		commonConfig,
+		serverConfig,
+		grpcServerConfig,
+		dbConfig,
+		fileStorageConfig,
+		auditConfig,
+	} {
+		if err := p.ParseEnv(); err != nil {
 			return nil, fmt.Errorf("failed to parse env: %w", err)
 		}
 	}

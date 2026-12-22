@@ -62,7 +62,8 @@ func TestConfig_StorageType(t *testing.T) {
 
 func TestConfigLoad_WithFlags(t *testing.T) {
 
-	expectedAddr := "localhost:9090"
+	expectedHTTPAddr := "localhost:9090"
+	expectedGRPCAddr := "localhost:44044"
 	expectedbaseURL := "http://localhost:9090"
 	expectedDsn := "postgres://user:pass@localhost:5432/db"
 	expectedFileStoragePath := "./urls.json"
@@ -71,6 +72,7 @@ func TestConfigLoad_WithFlags(t *testing.T) {
 	expectedTrustedSubnet := "192.168.1.0/24"
 
 	t.Setenv("SERVER_ADDRESS", "")
+	t.Setenv("GRPC_SERVER_ADDRESS", "")
 	t.Setenv("BASE_URL", "")
 	t.Setenv("FILE_STORAGE_PATH", "")
 	t.Setenv("DATABASE_DSN", "")
@@ -79,7 +81,8 @@ func TestConfigLoad_WithFlags(t *testing.T) {
 	t.Setenv("TRUSTED_SUBNET", "")
 
 	args := []string{
-		"-a", expectedAddr,
+		"-a", expectedHTTPAddr,
+		"-ga", expectedGRPCAddr,
 		"-b", expectedbaseURL,
 		"-t", expectedTrustedSubnet,
 		"-d", expectedDsn,
@@ -90,9 +93,10 @@ func TestConfigLoad_WithFlags(t *testing.T) {
 	config, err := Load(args)
 	require.NoError(t, err)
 
-	assert.Equal(t, expectedAddr, config.Server.Addr)
-	assert.Equal(t, expectedbaseURL, config.Server.BaseURL)
-	assert.Equal(t, expectedTrustedSubnet, config.Server.TrustedSubnet)
+	assert.Equal(t, expectedHTTPAddr, config.HTTPServer.Addr)
+	assert.Equal(t, expectedGRPCAddr, config.GRPCServer.Addr)
+	assert.Equal(t, expectedbaseURL, config.Common.BaseURL)
+	assert.Equal(t, expectedTrustedSubnet, config.Common.TrustedSubnet)
 	assert.Equal(t, expectedDsn, config.DB.DBDsn)
 	assert.Equal(t, expectedFileStoragePath, config.FileStorage.FilePath)
 	assert.Equal(t, expectedAuditFile, config.Audit.File)
@@ -102,7 +106,8 @@ func TestConfigLoad_WithFlags(t *testing.T) {
 
 func TestConfigLoad_WithEnv(t *testing.T) {
 
-	expectedAddr := "localhost:9090"
+	expectedHTTPAddr := "localhost:9090"
+	expectedGRPCAddr := "localhost:44044"
 	expectedbaseURL := "http://localhost:9090"
 	expectedDsn := "postgres://user:pass@localhost:5432/db"
 	expectedFileStoragePath := "./urls.json"
@@ -110,7 +115,8 @@ func TestConfigLoad_WithEnv(t *testing.T) {
 	expectedAuditURL := "http://localhost:8081/audit"
 	expectedTrustedSubnet := "192.168.1.0/24"
 
-	t.Setenv("SERVER_ADDRESS", expectedAddr)
+	t.Setenv("SERVER_ADDRESS", expectedHTTPAddr)
+	t.Setenv("GRPC_SERVER_ADDRESS", expectedGRPCAddr)
 	t.Setenv("BASE_URL", expectedbaseURL)
 	t.Setenv("DATABASE_DSN", expectedDsn)
 	t.Setenv("FILE_STORAGE_PATH", expectedFileStoragePath)
@@ -122,9 +128,10 @@ func TestConfigLoad_WithEnv(t *testing.T) {
 	config, err := Load(args)
 	require.NoError(t, err)
 
-	assert.Equal(t, expectedAddr, config.Server.Addr)
-	assert.Equal(t, expectedbaseURL, config.Server.BaseURL)
-	assert.Equal(t, expectedTrustedSubnet, config.Server.TrustedSubnet)
+	assert.Equal(t, expectedHTTPAddr, config.HTTPServer.Addr)
+	assert.Equal(t, expectedGRPCAddr, config.GRPCServer.Addr)
+	assert.Equal(t, expectedbaseURL, config.Common.BaseURL)
+	assert.Equal(t, expectedTrustedSubnet, config.Common.TrustedSubnet)
 	assert.Equal(t, expectedDsn, config.DB.DBDsn)
 	assert.Equal(t, expectedFileStoragePath, config.FileStorage.FilePath)
 	assert.Equal(t, expectedAuditFile, config.Audit.File)
@@ -133,7 +140,8 @@ func TestConfigLoad_WithEnv(t *testing.T) {
 }
 
 func TestConfigLoad_WithDefaultParams(t *testing.T) {
-	expectedAddr := "localhost:8080"
+	expectedHTTPAddr := "localhost:8080"
+	expectedGRPCAddr := "localhost:9090"
 	expectedbaseURL := "http://localhost:8080"
 	expectedDsn := ""
 	expectedBaseFileStoragePath := ""
@@ -141,6 +149,7 @@ func TestConfigLoad_WithDefaultParams(t *testing.T) {
 	expectedAuditURL := ""
 
 	t.Setenv("SERVER_ADDRESS", "")
+	t.Setenv("GRPC_SERVER_ADDRESS", "")
 	t.Setenv("BASE_URL", "")
 	t.Setenv("DATABASE_DSN", "")
 	t.Setenv("FILE_STORAGE_PATH", "")
@@ -152,8 +161,9 @@ func TestConfigLoad_WithDefaultParams(t *testing.T) {
 	config, err := Load(args)
 	require.NoError(t, err)
 
-	assert.Equal(t, expectedAddr, config.Server.Addr)
-	assert.Equal(t, expectedbaseURL, config.Server.BaseURL)
+	assert.Equal(t, expectedHTTPAddr, config.HTTPServer.Addr)
+	assert.Equal(t, expectedGRPCAddr, config.GRPCServer.Addr)
+	assert.Equal(t, expectedbaseURL, config.Common.BaseURL)
 	assert.Equal(t, expectedDsn, config.DB.DBDsn)
 	assert.Equal(t, expectedBaseFileStoragePath, config.FileStorage.FilePath)
 	assert.Equal(t, expectedAuditFile, config.Audit.File)
@@ -171,6 +181,7 @@ func createTempJSONConfig(t *testing.T, content string) string {
 func TestConfigLoad_WithJSONOnly(t *testing.T) {
 	t.Setenv("CONFIG", "")
 	t.Setenv("SERVER_ADDRESS", "")
+	t.Setenv("GRPC_SERVER_ADDRESS", "")
 	t.Setenv("BASE_URL", "")
 	t.Setenv("DATABASE_DSN", "")
 	t.Setenv("FILE_STORAGE_PATH", "")
@@ -178,7 +189,8 @@ func TestConfigLoad_WithJSONOnly(t *testing.T) {
 	t.Setenv("TRUSTED_SUBNET", "")
 
 	jsonContent := `{
-		"server_address": "localhost:7070",
+		"http_server_address": "localhost:7070",
+		"grpc_server_address": "localhost:44044",
 		"base_url": "http://localhost:7070",
 		"file_storage_path": "/tmp/json_urls.db",
 		"database_dsn": "postgres://json:pass@localhost:5432/db",
@@ -190,12 +202,13 @@ func TestConfigLoad_WithJSONOnly(t *testing.T) {
 	cfg, err := Load([]string{"-c", cfgPath})
 	require.NoError(t, err)
 
-	assert.Equal(t, "localhost:7070", cfg.Server.Addr)
-	assert.Equal(t, "http://localhost:7070", cfg.Server.BaseURL)
-	assert.Equal(t, "192.168.1.0/24", cfg.Server.TrustedSubnet)
+	assert.Equal(t, "localhost:7070", cfg.HTTPServer.Addr)
+	assert.Equal(t, "localhost:44044", cfg.GRPCServer.Addr)
+	assert.Equal(t, "http://localhost:7070", cfg.Common.BaseURL)
+	assert.Equal(t, "192.168.1.0/24", cfg.Common.TrustedSubnet)
 	assert.Equal(t, "/tmp/json_urls.db", cfg.FileStorage.FilePath)
 	assert.Equal(t, "postgres://json:pass@localhost:5432/db", cfg.DB.DBDsn)
-	assert.True(t, cfg.Server.EnableHTTPS)
+	assert.True(t, cfg.Common.EnableHTTPS)
 }
 
 func TestConfigLoad_JSONPathFromEnv(t *testing.T) {
@@ -204,7 +217,7 @@ func TestConfigLoad_JSONPathFromEnv(t *testing.T) {
 	t.Setenv("DATABASE_DSN", "")
 	t.Setenv("FILE_STORAGE_PATH", "")
 
-	jsonContent := `{"server_address": "localhost:7777"}`
+	jsonContent := `{"http_server_address": "localhost:7777"}`
 	cfgPath := createTempJSONConfig(t, jsonContent)
 
 	t.Setenv("JSON_CONFIG", cfgPath)
@@ -212,13 +225,14 @@ func TestConfigLoad_JSONPathFromEnv(t *testing.T) {
 	cfg, err := Load([]string{})
 	require.NoError(t, err)
 
-	assert.Equal(t, "localhost:7777", cfg.Server.Addr)
-	assert.Equal(t, "http://localhost:8080", cfg.Server.BaseURL)
+	assert.Equal(t, "localhost:7777", cfg.HTTPServer.Addr)
+	assert.Equal(t, "http://localhost:8080", cfg.Common.BaseURL)
 }
 
 func TestConfigLoad_Priority_EnvOverFlagsOverJSON(t *testing.T) {
 	jsonContent := `{
-		"server_address": "json:8080",
+		"http_server_address": "json:8080",
+		"grpc_server_address": "json:44044",
 		"base_url": "http://json:8080",
 		"file_storage_path": "/json/storage.db",
 		"database_dsn": "postgres://json:5432/db",
@@ -245,19 +259,19 @@ func TestConfigLoad_Priority_EnvOverFlagsOverJSON(t *testing.T) {
 	cfg, err := Load(args)
 	require.NoError(t, err)
 
-	assert.Equal(t, "env:10000", cfg.Server.Addr)
+	assert.Equal(t, "env:10000", cfg.HTTPServer.Addr)
 
-	assert.Equal(t, "http://flag:9090", cfg.Server.BaseURL)
+	assert.Equal(t, "http://flag:9090", cfg.Common.BaseURL)
 
 	assert.Equal(t, "/json/storage.db", cfg.FileStorage.FilePath)
 	assert.Equal(t, "postgres://json:5432/db", cfg.DB.DBDsn)
-	assert.Equal(t, "192.168.1.0/24", cfg.Server.TrustedSubnet)
-	assert.True(t, cfg.Server.EnableHTTPS)
+	assert.Equal(t, "192.168.1.0/24", cfg.Common.TrustedSubnet)
+	assert.True(t, cfg.Common.EnableHTTPS)
 }
 
 func TestConfigLoad_InvalidJSON(t *testing.T) {
 	t.Setenv("JSON_CONFIG", "")
-	cfgPath := createTempJSONConfig(t, `{"server_address": 12345}`) // невалидный тип
+	cfgPath := createTempJSONConfig(t, `1"server_address": 12345}`)
 
 	_, err := Load([]string{"-c", cfgPath})
 	require.Error(t, err)
