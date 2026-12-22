@@ -60,7 +60,7 @@ func (m *MockLogger) Error(msg string, args ...any) {
 
 func TestSubnetAuthMiddleware_RequestWithCorrectHeader(t *testing.T) {
 	router := chi.NewRouter()
-	m, err := SubnetAuth("192.168.1.0/24")
+	m, err := SubnetAuth("192.168.1.0/24", slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	router.Use(m)
 	router.Get("/api/urls", func(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +79,7 @@ func TestSubnetAuthMiddleware_RequestWithCorrectHeader(t *testing.T) {
 
 func TestSubnetAuthMiddleware_RequestWithIncorrectHeader(t *testing.T) {
 	router := chi.NewRouter()
-	m, err := SubnetAuth("192.168.1.0/24")
+	m, err := SubnetAuth("192.168.1.0/24", slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	router.Use(m)
 	router.Get("/api/urls", func(w http.ResponseWriter, r *http.Request) {
@@ -98,7 +98,7 @@ func TestSubnetAuthMiddleware_RequestWithIncorrectHeader(t *testing.T) {
 
 func TestSubnetAuthMiddleware_RequestWithUntrustedIP(t *testing.T) {
 	router := chi.NewRouter()
-	m, err := SubnetAuth("192.168.1.0/24")
+	m, err := SubnetAuth("192.168.1.0/24", slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	router.Use(m)
 	router.Get("/api/urls", func(w http.ResponseWriter, r *http.Request) {

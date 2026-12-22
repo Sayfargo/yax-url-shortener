@@ -171,7 +171,7 @@ func New(cfg *config.Config, log *slog.Logger) (*App, error) {
 		r.Use(middleware.Auth(string(secretKey)))
 		h.RegisterPrivateAPI(r)
 	})
-	m, err := middleware.SubnetAuth(cfg.Server.TrustedSubnet)
+	m, err := middleware.SubnetAuth(cfg.Server.TrustedSubnet, log)
 	if err != nil {
 		log.Error("subnet auth", "err", err)
 		return nil, fmt.Errorf("init subnet auth middleware: %w", err)
