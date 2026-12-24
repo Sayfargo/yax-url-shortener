@@ -33,12 +33,7 @@ build-info:
 
 # Локальный запуск сервера с параметрами
 run-shortener:
-	go run ./cmd/shortener \
-		-a $$SERVER_ADDRESS \
-		-d $$DATABASE_DSN \
-		-f $$FILE_STORAGE_PATH \
-		--audit-file $$AUDIT_FILE \
-		-s
+	go run ./cmd/shortener
 
 # Удаление скомпилированного бинарника
 clean:

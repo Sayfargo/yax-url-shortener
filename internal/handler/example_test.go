@@ -9,7 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 
-	"github.com/Sayfargo/yax-url-shortener/internal/core/transport/http/ctxkeys"
+	"github.com/Sayfargo/yax-url-shortener/internal/core/transport/ctxkeys"
 	"github.com/Sayfargo/yax-url-shortener/internal/model"
 	"github.com/Sayfargo/yax-url-shortener/internal/service"
 	"github.com/go-chi/chi/v5"
@@ -202,6 +202,36 @@ func ExampleHandler_ShortenBatch() {
 	// [{"correlation_id":"req-1","short_url":"http://localhost:8080/short-1"},{"correlation_id":"req-2","short_url":"http://localhost:8080/short-2"}]
 }
 
+func ExampleHandler_GetStats() {
+	mockSvc := &mockURLShortener{
+		statsFn: func(ctx context.Context) (model.Stats, error) {
+			return model.Stats{UserCount: 4, URLCount: 16}, nil
+		},
+	}
+	mockAudit := &mockAuditService{}
+	discardLog := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	h := New(mockSvc, discardLog, nil, mockAudit)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/internal/stats", nil)
+	w := httptest.NewRecorder()
+	h.GetStats(w, req)
+	resp := w.Result()
+	defer resp.Body.Close()
+
+	bodyResp, _ := io.ReadAll(resp.Body)
+
+	fmt.Printf("Status Code: %d\n", resp.StatusCode)
+	fmt.Printf("Content-Type: %s\n", resp.Header.Get("Content-Type"))
+	fmt.Printf("JSON Response:\n%s\n", string(bodyResp))
+
+	// Output:
+	// Status Code: 200
+	// Content-Type: application/json
+	// JSON Response:
+	// {"urls":16,"users":4}
+}
+
 // ExampleHandler_GetURLs демонстрирует работу эндпоинта GetURLs,
 // возвращающего JSON-список всех сокращенных ссылок текущего пользователя.
 func ExampleHandler_GetURLs() {
@@ -258,6 +288,7 @@ type mockURLShortener struct {
 	getOriginalFn func(ctx context.Context, shortCode string) (string, error)
 	getUserURLsFn func(ctx context.Context, uid string) ([]model.UserURL, error)
 	deleteFn      func(ctx context.Context, uid string, shortCodes ...string) error
+	statsFn       func(ctx context.Context) (model.Stats, error)
 }
 
 func (m *mockURLShortener) CreateShortURL(ctx context.Context, url, uid string) (string, error) {
@@ -278,6 +309,10 @@ func (m *mockURLShortener) GetUserURLs(ctx context.Context, uid string) ([]model
 
 func (m *mockURLShortener) DeleteURLs(ctx context.Context, uid string, shortCodes ...string) error {
 	return m.deleteFn(ctx, uid, shortCodes...)
+}
+
+func (m *mockURLShortener) GetStats(ctx context.Context) (model.Stats, error) {
+	return m.statsFn(ctx)
 }
 
 type mockAuditService struct{}

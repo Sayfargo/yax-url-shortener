@@ -38,6 +38,10 @@ func (mr *MockURLRepo) GetURLs(ctx context.Context, uid uuid.UUID) ([]model.Shor
 	return nil, nil
 }
 
+func (mr *MockURLRepo) GetStats(ctx context.Context) (model.Stats, error) {
+	return model.Stats{}, nil
+}
+
 func (mr *MockURLRepo) SoftDeleteURLs(ctx context.Context, uid uuid.UUID, shortCodes ...string) error {
 	mr.calls.Add(1)
 	if mr.deleted.Add(int64(len(shortCodes))) >= mr.target {

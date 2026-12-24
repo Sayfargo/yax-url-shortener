@@ -21,6 +21,7 @@ type URLRepository interface {
 	Get(ctx context.Context, shortCode string) (string, error)
 	GetURLs(ctx context.Context, uid uuid.UUID) ([]model.ShortenedURL, error)
 	SoftDeleteURLs(ctx context.Context, uid uuid.UUID, shortCodes ...string) error
+	GetStats(ctx context.Context) (model.Stats, error)
 }
 
 // Generator определяет интерфейс для генерации уникальных буквенно-цифровых кодов.
@@ -147,6 +148,14 @@ type CreateURLBatchResponse struct {
 type GetURLsResponse struct {
 	ShortURL    string
 	OriginalURL string
+}
+
+// GetStats возвращает общее количество сокращенных URL в сервисе и количество пользователей сервиса.
+func (s *URLShortenerService) GetStats(ctx context.Context) (model.Stats, error) {
+	if ctx.Err() != nil {
+		return model.Stats{}, ctx.Err()
+	}
+	return s.repo.GetStats(ctx)
 }
 
 // DeleteURLs помещает задачу на удаление списка кодов в неблокирующую очередь [deleteQueue].

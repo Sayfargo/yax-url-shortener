@@ -36,6 +36,12 @@ func NewFileInMemoryRepository(cacheRepository *CacheRepository, fileStorage *fi
 	return repo, nil
 }
 
+// GetStats возвращает структуру с записанной статистикой по количеству сокращенных ссылок
+// и уникальным пользователям в сервисе.
+func (r *FileCacheRepository) GetStats(ctx context.Context) (model.Stats, error) {
+	return r.CacheRepository.GetStats(ctx)
+}
+
 // SoftDeleteURLs выполняет мягкое удаление ссылок в оперативной памяти, после чего
 // делает полный снимок (snapshot) кэша и перезаписывает файл на диске актуальным состоянием.
 //

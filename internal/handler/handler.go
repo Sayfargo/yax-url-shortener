@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/Sayfargo/yax-url-shortener/internal/core/transport/http/ctxkeys"
+	"github.com/Sayfargo/yax-url-shortener/internal/core/transport/ctxkeys"
 	"github.com/Sayfargo/yax-url-shortener/internal/model"
 	"github.com/Sayfargo/yax-url-shortener/internal/service"
 	"github.com/go-chi/chi/v5"
@@ -23,6 +23,7 @@ type URLShortener interface {
 	GetOriginalURL(ctx context.Context, shortCode string) (string, error)
 	GetUserURLs(ctx context.Context, uid string) ([]model.UserURL, error)
 	DeleteURLs(ctx context.Context, uid string, shortCodes ...string) error
+	GetStats(ctx context.Context) (model.Stats, error)
 }
 
 // AuditService определяет методы логирования действий пользователей для системы аудита.
@@ -67,6 +68,43 @@ func (h *Handler) RegisterPrivateAPI(r chi.Router) {
 	r.Post("/api/shorten/batch", h.ShortenBatch)
 	r.Get("/api/user/urls", h.GetURLs)
 	r.Delete("/api/user/urls", h.DeleteURLs)
+}
+
+func (h *Handler) RegisterTrustedSubnetAPI(r chi.Router) {
+	r.Get("/api/internal/stats", h.GetStats)
+}
+
+// GetStats возвращает общее количество сокращенных URL в сервисе и количество пользователей сервиса.
+func (h *Handler) GetStats(w http.ResponseWriter, r *http.Request) {
+	resp, err := h.service.GetStats(r.Context())
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			h.log.Debug("get stats canceled by client")
+			w.WriteHeader(499)
+		} else {
+			h.log.Error(
+				"unexpected error during get stats",
+				"err", err,
+			)
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		}
+		return
+	}
+
+	data, err := json.Marshal(resp)
+	if err != nil {
+		h.log.Error(
+			"failed to marshal response json",
+			"err", err,
+		)
+
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	w.Write(data)
 }
 
 // DeleteURLs принимает массив коротких кодов для их асинхронного удаления.
