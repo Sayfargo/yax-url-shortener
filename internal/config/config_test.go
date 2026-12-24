@@ -237,21 +237,23 @@ func TestConfigLoad_Priority_EnvOverFlagsOverJSON(t *testing.T) {
 		"file_storage_path": "/json/storage.db",
 		"database_dsn": "postgres://json:5432/db",
 		"enable_https": true,
-		"trusted_subnet": "192.168.2.0/24"
+		"trusted_subnet": "192.168.1.0/24"
 	}`
 	cfgPath := createTempJSONConfig(t, jsonContent)
 
 	args := []string{
 		"--config", cfgPath,
 		"-a", "flag:9090",
+		"-ga", "flag:9092",
 		"-b", "http://flag:9090",
-		"-t", "192.168.1.0/24",
+		"-t", "192.168.2.0/24",
 	}
 
 	t.Setenv("JSON_CONFIG", "")
 	t.Setenv("SERVER_ADDRESS", "env:10000")
 	t.Setenv("BASE_URL", "")
-	t.Setenv("TRUSTED_SUBNET", "192.168.1.0/24")
+	t.Setenv("TRUSTED_SUBNET", "192.168.3.0/24")
+	t.Setenv("GRPC_SERVER_ADDRESS", "env:9090")
 	t.Setenv("FILE_STORAGE_PATH", "")
 	t.Setenv("DATABASE_DSN", "")
 	t.Setenv("ENABLE_HTTPS", "")
@@ -260,18 +262,18 @@ func TestConfigLoad_Priority_EnvOverFlagsOverJSON(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "env:10000", cfg.HTTPServer.Addr)
-
+	assert.Equal(t, "env:9090", cfg.GRPCServer.Addr)
 	assert.Equal(t, "http://flag:9090", cfg.Common.BaseURL)
 
 	assert.Equal(t, "/json/storage.db", cfg.FileStorage.FilePath)
 	assert.Equal(t, "postgres://json:5432/db", cfg.DB.DBDsn)
-	assert.Equal(t, "192.168.1.0/24", cfg.Common.TrustedSubnet)
+	assert.Equal(t, "192.168.3.0/24", cfg.Common.TrustedSubnet)
 	assert.True(t, cfg.Common.EnableHTTPS)
 }
 
 func TestConfigLoad_InvalidJSON(t *testing.T) {
 	t.Setenv("JSON_CONFIG", "")
-	cfgPath := createTempJSONConfig(t, `1"server_address": 12345}`)
+	cfgPath := createTempJSONConfig(t, `{"http_server_address": 12345}`)
 
 	_, err := Load([]string{"-c", cfgPath})
 	require.Error(t, err)
