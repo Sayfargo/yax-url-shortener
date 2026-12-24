@@ -29,15 +29,21 @@ func LoadOrGenerateCert(certFile, keyFile string) (tls.Certificate, error) {
 		keyPath = filepath.Join("certs", "key.pem")
 	}
 
-	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return GenerateSelfSignedCert(certPath, keyPath)
-		}
-		return tls.Certificate{}, fmt.Errorf("load x509 key pair: %w", err)
+	certPEM, certErr := os.ReadFile(certPath)
+	certKEY, keyErr := os.ReadFile(keyPath)
+
+	if errors.Is(certErr, os.ErrNotExist) && errors.Is(keyErr, os.ErrNotExist) {
+		return GenerateSelfSignedCert(certPath, keyPath)
 	}
 
-	return cert, nil
+	if certErr != nil {
+		return tls.Certificate{}, fmt.Errorf("failed to read cert file %s: %w", certPath, certErr)
+	}
+	if keyErr != nil {
+		return tls.Certificate{}, fmt.Errorf("failed to read key file %s: %w", keyPath, keyErr)
+	}
+
+	return tls.X509KeyPair(certPEM, certKEY)
 }
 
 // GenerateSelfSignedCert генерирует самоподписанный сертификат и сохраняет его в указанные файлы.
