@@ -131,6 +131,30 @@ func TestSubnetAuthMiddleware_RequestWithUntrustedIP(t *testing.T) {
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
 }
+
+func TestSubnetAuthMiddleware_InitWithEmptyCIDR(t *testing.T) {
+	router := chi.NewRouter()
+	m, err := SubnetAuth("", slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	router.Use(m)
+	router.Get("/api/urls", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	server := httptest.NewServer(router)
+	defer server.Close()
+	req, err := http.NewRequest(http.MethodGet, server.URL+"/api/urls", nil)
+	req.Header.Set("X-Real-IP", "192.168.2.42")
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+}
+
+func TestSubnetAuthMiddleware_InitWithIncorrectCIDR(t *testing.T) {
+	_, err := SubnetAuth("ddd12", slog.New(slog.DiscardHandler))
+	require.Error(t, err)
+}
 func TestAuth(t *testing.T) {
 	tests := []struct {
 		name           string
