@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -53,30 +54,39 @@ func NewServer(svc URLShortener, l *slog.Logger, auditSvc AuditService) *ServerA
 func (s *ServerAPI) ShortenURL(ctx context.Context, req *shortenv1.URLShortenRequest) (*shortenv1.URLShortenResponse, error) {
 	rawURL := req.GetUrl()
 	if rawURL == "" {
-		s.l.Warn("ShortenURL: empty url provided")
 		return nil, status.Error(codes.InvalidArgument, "url is required")
 	}
 
 	uid, ok := ctx.Value(ctxkeys.UserIDKey).(string)
 	if !ok || uid == "" {
-		s.l.Warn("ShortenURL: user id missing in context")
 		return nil, status.Error(codes.Unauthenticated, "user id is missing")
 	}
 
 	shortURL, err := s.svc.CreateShortURL(ctx, rawURL, uid)
 	if err != nil {
-		if errors.Is(err, service.ErrOriginalURLConflict) {
-			return shortenv1.URLShortenResponse_builder{
-				Result: &shortURL,
-			}.Build(), nil
+		switch {
+		case errors.Is(err, service.ErrOriginalURLConflict):
+			st := status.New(codes.AlreadyExists, "original URL already exists")
+			errInfo := &errdetails.ResourceInfo{
+				ResourceType: shortenv1.ShortenerService_ShortenURL_FullMethodName,
+				ResourceName: shortURL,
+				Description:  "original URL has already been shortened",
+			}
+			st, errDetails := st.WithDetails(errInfo)
+			if errDetails != nil {
+				s.l.Error("failed to attach conflict details to gRPC status", slog.String("err", err.Error()))
+				return nil, status.Error(codes.Internal, "internal server error")
+			}
+			s.auditSvc.Shorten(uid, rawURL)
+			return nil, st.Err()
+		default:
+			return nil, s.mapServiceError("ShortenURL", err, slog.String("uid", uid), slog.String("url", rawURL))
 		}
-		return nil, s.mapServiceError("ShortenURL", err, slog.String("uid", uid), slog.String("url", rawURL))
 	}
 
 	s.l.Info("ShortenURL: url shortened", slog.String("uid", uid), slog.String("short_url", shortURL))
 
 	s.auditSvc.Shorten(uid, rawURL)
-
 	return shortenv1.URLShortenResponse_builder{
 		Result: &shortURL,
 	}.Build(), nil
@@ -86,7 +96,6 @@ func (s *ServerAPI) ShortenURL(ctx context.Context, req *shortenv1.URLShortenReq
 func (s *ServerAPI) ExpandURL(ctx context.Context, req *shortenv1.URLExpandRequest) (*shortenv1.URLExpandResponse, error) {
 	id := req.GetId()
 	if id == "" {
-		s.l.Warn("ExpandURL: empty id provided")
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 
@@ -107,7 +116,6 @@ func (s *ServerAPI) ExpandURL(ctx context.Context, req *shortenv1.URLExpandReque
 func (s *ServerAPI) ListUserURLs(ctx context.Context, req *shortenv1.UserURLsRequest) (*shortenv1.UserURLsResponse, error) {
 	uid, ok := ctx.Value(ctxkeys.UserIDKey).(string)
 	if !ok || uid == "" {
-		s.l.Warn("ListUserURLs: user id missing in context")
 		return nil, status.Error(codes.Unauthenticated, "user id is missing")
 	}
 
